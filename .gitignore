@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Virtual Environment
+venv/
+.python-version
+
+# Environment Variables
+.env
+
+# OS
+.DS_Store
+
+# Data (Generated DBs and large files)
+data/chroma_db_data/
