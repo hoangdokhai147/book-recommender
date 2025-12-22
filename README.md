@@ -1,6 +1,6 @@
 # Semantic Book Recommender
 
-A professional Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords.
+A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. Leveraging `Gradio` for the user interface and `ChromaDB` for the vector database.
 
 ## Features
 
