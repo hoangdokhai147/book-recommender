@@ -54,5 +54,5 @@ class Book(Base):
         ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    books = relationship("Author", back_populates="books")
-    books = relationship("Category", back_populates="books")
+    author = relationship("Author", back_populates="books")
+    category = relationship("Category", back_populates="books")
