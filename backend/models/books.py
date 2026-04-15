@@ -1,6 +1,16 @@
-from db.base import Base
-from sqlalchemy import Column, Float, ForeignKey, Integer, String, Text, VARCHAR
+from backend.db.base import Base
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    VARCHAR,
+)
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 
 
 class Book(Base):
@@ -14,7 +24,7 @@ class Book(Base):
     title = Column(VARCHAR(255), index=True, nullable=False)
     subtitle = Column(VARCHAR(255), nullable=True)
 
-    thumbnail = Column(String, nullable=True)
+    thumbnail = Column(String, nullable=True)  # Saved path or direct URL
     description = Column(Text, nullable=True)
 
     published_year = Column(Integer, index=True, nullable=True)
@@ -23,6 +33,26 @@ class Book(Base):
     num_pages = Column(Integer, nullable=True)
     ratings_count = Column(Integer, nullable=True)
 
-    # Relationships
-    author_id = Column(Integer, ForeignKey("authors.id"), nullable=False)
-    category_id = Column(Integer, ForeignKey("categories.id"), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    # Relationships with Author, Category
+    author_id = Column(
+        Integer,
+        ForeignKey("authors.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    category_id = Column(
+        Integer,
+        ForeignKey("categories.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    books = relationship("Author", back_populates="books")
+    books = relationship("Category", back_populates="books")

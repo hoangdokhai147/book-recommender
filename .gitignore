@@ -15,3 +15,5 @@ venv/
 
 # Data (Generated DBs and large files)
 data/chroma_db_data/
+
+*.db
