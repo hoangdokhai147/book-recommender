@@ -25,8 +25,9 @@ This project is built as a modular Python package:
 
 ## Prerequisites
 
-- **Python 3.10+** (Tested on Python 3.10 and 3.12)
-- Local installation of `git`
+- [uv](https://docs.astral.sh/uv/) (manages Python and dependencies)
+- Python 3.12 (uv installs it automatically if missing)
+- `git`
 
 ## Installation
 
@@ -36,16 +37,14 @@ This project is built as a modular Python package:
     cd book-recommender
     ```
 
-2.  **Create a Virtual Environment** (Recommended):
+2.  **Create the environment and install dependencies**:
     ```bash
-    python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\activate
+    uv sync
     ```
-
-3.  **Install Dependencies**:
-    ```bash
-    pip install -r requirements.txt
-    ```
+    This creates `.venv/` with the exact versions pinned in `uv.lock`.
+    Dependency groups (see `pyproject.toml`):
+    - default (`uv sync`): core runtime + `prototype` (Gradio, Chroma, LangChain) + `dev` (pytest, ruff)
+    - notebooks: `uv sync --group notebooks` (transformers, torch, plotting, Jupyter kernel)
 
 ## Setup
 
@@ -53,31 +52,46 @@ Before running the application, you must build the vector database. This process
 
 Run the build script:
 ```bash
-python scripts/build_vector_db.py
+uv run python scripts/build_vector_db.py
 ```
 *Note: This may take a few minutes depending on your computer's speed.*
 
 ## Usage
 
-1.  **Start the Application**:
+1.  **Start the Gradio app**:
     ```bash
-    python app.py
+    uv run python app.py
     ```
+    Then open the URL shown in the terminal (usually `http://127.0.0.1:7860`).
 
-2.  **Open in Browser**:
-    Click the URL displayed in the terminal (usually `http://127.0.0.1:7860`).
-
-3.  **Explore**:
+2.  **Explore**:
     - Enter a query like *"detective solves a cold case"*.
     - Select a Tone (e.g., *Suspenseful*).
     - Click **Find recommendations**.
+
+3.  **Backend API (in development)**:
+    ```bash
+    uv run alembic upgrade head
+    uv run uvicorn backend.main:app --reload
+    ```
+    API docs at `http://127.0.0.1:8000/docs`.
+
+## Development
+
+```bash
+uv run pytest          # run tests
+uv run ruff check .    # lint
+uv add <package>                 # add a runtime dependency
+uv add --group <group> <package> # add to a dependency group
+```
 
 ## Project Structure
 
 ```text
 book_recommender/
 ├── app.py                  # Main application entry point
-├── requirements.txt        # Project dependencies
+├── pyproject.toml          # Project metadata & dependency groups
+├── uv.lock                 # Exact pinned versions (commit this)
 ├── scripts/
 │   └── build_vector_db.py  # Script to generate vector embeddings
 ├── src/
