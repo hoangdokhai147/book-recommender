@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from api.endpoints import authors, books, categories
+from backend.api.endpoints import authors, books, categories
 
 app = FastAPI(
     title="Book Management API",
