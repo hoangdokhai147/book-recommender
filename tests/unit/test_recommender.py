@@ -1,7 +1,12 @@
-"""Characterization tests for BookRecommender.retrieve_recommendations.
+"""Characterization tests for BookRecommender.
+
+Covers retrieve_recommendations (retrieval, category filter, tone re-ranking)
+and format_for_gradio (thumbnail/caption output).
 
 Two kinds of tests live here:
-- Passing tests record behaviour that is correct today and must be preserved.
+- Passing tests record current behaviour. Most of it is correct and must be
+  preserved; a few record behaviour not yet judged right or wrong (marked
+  "Characterization" in a comment).
 - xfail tests describe the *correct* behaviour for known bugs (codes from
   docs/codebase-review.md). `xfail_strict = true` makes them turn red once the
   bug is fixed, so the marker must be removed in the same change.
@@ -161,7 +166,6 @@ def _make_recs_df(**overrides) -> pd.DataFrame:
     return pd.DataFrame([row])
 
 
-# Test 12
 def test_format_for_gradio_returns_thumbnail_caption_tuples(recommender, books_df):
     result = recommender.format_for_gradio(books_df.iloc[[0, 1]])
     assert isinstance(result, list)
@@ -174,7 +178,6 @@ def test_format_for_gradio_returns_thumbnail_caption_tuples(recommender, books_d
     assert all(isinstance(caption, str) for _, caption in result)
 
 
-# Test 13
 def test_format_for_gradio_truncates_description_to_30_words(recommender):
     long_desc = " ".join(f"word{i}" for i in range(40))
     df = _make_recs_df(description=long_desc)
@@ -185,7 +188,6 @@ def test_format_for_gradio_truncates_description_to_30_words(recommender):
     assert caption == f"Title X by Author X: {expected_30}..."
 
 
-# Test 14
 @pytest.mark.parametrize(
     ("authors", "expected_authors"),
     [
@@ -203,7 +205,7 @@ def test_format_for_gradio_formats_one_or_two_authors(
     assert caption == f"Title X by {expected_authors}: Short description..."
 
 
-# Test 15 (characterization)
+# Characterization: '....' (period + ellipsis) is current behaviour, not a spec.
 def test_format_for_gradio_appends_ellipsis_even_for_short_description(recommender):
     df = _make_recs_df(description="Short description.")
 
@@ -212,7 +214,6 @@ def test_format_for_gradio_appends_ellipsis_even_for_short_description(recommend
     assert caption == "Title X by Author X: Short description...."
 
 
-# Test 16 (P7 xfail)
 @pytest.mark.xfail(
     raises=AssertionError,
     reason="P7: >2 authors joined with space instead of ', '",
@@ -225,7 +226,7 @@ def test_format_for_gradio_joins_three_or_more_authors_with_commas(recommender):
     assert "by Author C1, Author C2 and Author C3:" in caption
 
 
-# Test 17 (P11 characterization)
+# Characterization (P11): desired output for missing authors is not decided yet.
 def test_format_for_gradio_renders_nan_authors_as_nan_string(recommender):
     df = _make_recs_df(authors=float("nan"))
 
