@@ -21,3 +21,4 @@ data/chroma_db_data/
 *.db
 docs/
 CLAUDE.md
+.coverage
