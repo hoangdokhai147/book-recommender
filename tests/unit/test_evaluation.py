@@ -13,7 +13,7 @@ from src.evaluation import (
     fill_rate,
     precision_at_k,
     reciprocal_rank,
-    tone_lift,
+    tone_delta,
 )
 from tests.doubles import ISBN
 
@@ -69,19 +69,18 @@ def test_k_must_be_positive():
 @pytest.mark.parametrize(
     ("with_tone", "without_tone", "expected"),
     [
-        ([0.1, 0.9], [0.9, 0.1], 1.0),  # same books reordered: tone had no effect
-        ([0.8, 0.6], [0.4, 0.3], 2.0),
+        ([0.1, 0.9], [0.9, 0.1], 0.0),  # same books reordered: tone had no effect
+        ([0.8, 0.6], [0.4, 0.3], 0.35),
+        ([0.3, 0.1], [0.0, 0.0], 0.2),  # a near-zero baseline does not blow up
     ],
 )
-def test_tone_lift(with_tone, without_tone, expected):
-    assert tone_lift(with_tone, without_tone) == pytest.approx(expected)
+def test_tone_delta(with_tone, without_tone, expected):
+    assert tone_delta(with_tone, without_tone) == pytest.approx(expected)
 
 
-@pytest.mark.parametrize(
-    ("with_tone", "without_tone"), [([], [0.5]), ([0.5], []), ([0.5], [0.0])]
-)
-def test_tone_lift_is_nan_when_undefined(with_tone, without_tone):
-    assert math.isnan(tone_lift(with_tone, without_tone))
+@pytest.mark.parametrize(("with_tone", "without_tone"), [([], [0.5]), ([0.5], [])])
+def test_tone_delta_is_nan_when_undefined(with_tone, without_tone):
+    assert math.isnan(tone_delta(with_tone, without_tone))
 
 
 # --- Files ---------------------------------------------------------------------
@@ -216,14 +215,14 @@ def test_score_computes_metrics_per_query(books_df):
     assert q1["p@16"] == pytest.approx(2 / 16)
     assert q1["rr"] == pytest.approx(1 / 3)
     assert q1["fill"] == pytest.approx(6 / 16)
-    assert math.isnan(q1["tone_lift"])  # no tone requested
+    assert math.isnan(q1["tone_delta"])  # no tone requested
     # Happy is read from 'joy': top 5 with tone vs. top 5 without
-    assert q2["tone_lift"] == pytest.approx(0.54 / 0.38)
+    assert q2["tone_delta"] == pytest.approx(0.54 - 0.38)
     assert calls == [("query q2", None, None, evaluation.TOP_K)]
 
 
-def test_score_skips_tone_lift_when_top_5_cannot_change(books_df):
-    """With <= 5 results, both runs show the same books: lift would be 1.0 by
+def test_score_skips_tone_delta_when_top_5_cannot_change(books_df):
+    """With <= 5 results, both runs show the same books: the delta would be 0 by
     construction, whether the tone works or not (q19 in the baseline)."""
     queries = make_queries(("q1", "Suspenseful"))
 
@@ -234,4 +233,4 @@ def test_score_skips_tone_lift_when_top_5_cannot_change(books_df):
         queries, {"q1": [A, E, C, F, B]}, make_judgments([]), books_df, recommend
     )
 
-    assert math.isnan(scores.loc["q1", "tone_lift"])
+    assert math.isnan(scores.loc["q1", "tone_delta"])

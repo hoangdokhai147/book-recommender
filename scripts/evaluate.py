@@ -50,7 +50,7 @@ def main() -> int:
         return 1
 
     per_query = evaluation.score(queries, results, judgments, catalog, recommend)
-    summary = per_query.mean().round(3)  # tone_lift: NaN rows are skipped
+    summary = per_query.mean().round(3)  # tone_delta: NaN rows are skipped
     print(per_query.round(3).to_string())
     print(f"\nMean over {len(per_query)} queries:\n{summary.to_string()}")
 

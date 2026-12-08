@@ -135,13 +135,10 @@ def test_does_not_mutate_the_catalog(recommender, books_df):
 # --- Known bugs (correct behaviour, expected to fail until fixed) -------------------
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    reason="P3: category filter runs after truncating to final_top_k",
-)
 def test_category_filter_applies_to_all_candidates_before_truncation(
     recommender, labels
 ):
+    # P3 (fixed): filter the 50 candidates, then keep the top final_top_k.
     result = recommender.retrieve_recommendations(
         "q", category="Fiction", final_top_k=3
     )
@@ -149,11 +146,8 @@ def test_category_filter_applies_to_all_candidates_before_truncation(
     assert labels(result) == ["A", "F"]
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    reason="P2: 'Happy' maps to column 'happy' but the column is 'joy'",
-)
 def test_happy_tone_sorts_by_joy_descending(recommender):
+    # P2 (fixed): 'Happy' used to map to a non-existent 'happy' column.
     result = recommender.retrieve_recommendations("q", tone="Happy", final_top_k=10)
 
     assert result["joy"].is_monotonic_decreasing

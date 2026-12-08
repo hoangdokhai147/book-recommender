@@ -1,6 +1,16 @@
 import pandas as pd
 from . import config
 
+# Tones offered in the UI -> emotion column used to re-rank. Single source for
+# app.py, the recommender, the evaluation and the contract tests (D4).
+TONE_TO_COLUMN = {
+    "Happy": "joy",
+    "Surprising": "surprise",
+    "Angry": "anger",
+    "Suspenseful": "fear",
+    "Sad": "sadness",
+}
+
 
 class BookRecommender:
     def __init__(self, db, books_df):
@@ -24,31 +34,16 @@ class BookRecommender:
         # drops ISBNs missing from the catalog. dict.fromkeys de-duplicates
         # while keeping the first (most similar) occurrence.
         candidates = pd.DataFrame({"isbn13": list(dict.fromkeys(isbn13_list))})
-        books_recs = candidates.merge(self.books, on="isbn13", how="inner").head(
-            final_top_k
-        )
+        books_recs = candidates.merge(self.books, on="isbn13", how="inner")
 
+        # Filter all candidates first, then truncate (P3).
         if category and category != "All":
-            books_recs = books_recs[books_recs["simple_categories"] == category].head(
-                final_top_k
-            )
-        else:
-            books_recs = books_recs.head(final_top_k)
+            books_recs = books_recs[books_recs["simple_categories"] == category]
+        books_recs = books_recs.head(final_top_k)
 
-        if tone:
-            tone_map = {
-                "Happy": "happy",
-                "Surprising": "surprise",
-                "Angry": "anger",
-                "Suspenseful": "fear",
-                "Disgusted": "disgust",
-                "Sad": "sadness",
-            }
-            if tone in tone_map:
-                col = tone_map[tone]
-                # Ensure the column exists to avoid errors
-                if col in books_recs.columns:
-                    books_recs.sort_values(by=col, ascending=False, inplace=True)
+        # Unknown tones and "All" keep the similarity order.
+        if tone in TONE_TO_COLUMN:
+            books_recs = books_recs.sort_values(TONE_TO_COLUMN[tone], ascending=False)
 
         return books_recs
 

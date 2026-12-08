@@ -34,7 +34,7 @@ Hand-labelled queries used to measure recommendation quality
 | `p@5`, `p@16` | Share of relevant books in the first 5 / 16 slots. Empty slots count as misses.                                                  |
 | `rr`            | 1 / rank of the first relevant book (averaged over queries: MRR).                                                                |
 | `fill`          | Share of the 16 slots that were filled. Needs no labels.                                                                         |
-| `tone_lift`     | Mean emotion score of the top 5 with the tone / top 5 of the same query without it. 1.0 = tone changed nothing. Empty when 5 or fewer results (nothing can move). Needs no labels. |
+| `tone_delta`    | Mean emotion score of the top 5 with the tone minus the top 5 of the same query without it. 0.0 = tone changed nothing. Empty when 5 or fewer results (nothing can move). Needs no labels. Replaced `tone_lift` (a ratio, unstable when scores are near 0) in task 0.5. |
 
 Recall is not measured: only returned books are labelled.
 
@@ -46,7 +46,7 @@ A book is **relevant (1)** if a reader who typed the query would plausibly pick 
 2. **Explicit constraints must hold.** Era, place, audience, form ("a story" = narrative: novel, stories, narrative memoir; not self-help or
    textbooks). A book that meets only some constraints is 0.
 3. **Mood words in the query text** ("heartwarming") must not be clearly
-   contradicted. The tone dropdown is ignored here; `tone_lift` measures it.
+   contradicted. The tone dropdown is ignored here; `tone_delta` measures it.
 4. **Category filter:** If `category` is empty or `"All"`, ignore this rule. Otherwise, judge the book as it really is: a novel shown under
    `"Nonfiction"`, or an adult book under `"Children's Fiction"`, is  **0** .
 5. **Evidence & missing/non-English data:** Judge from `title` + `snippet` (first 40 words) first; check the full `description` in the catalog only if `snippet` is cut off and ambiguous. Use own knowledge only when confident. Non-English books (for an English query, unless requested) and missing/`nan` descriptions that cannot be verified are  **0** . When unsure, label **0** and record why in a `note` (e.g., an extra `note` column or

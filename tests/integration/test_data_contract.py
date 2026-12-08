@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from src import config
-from src.recommender import BookRecommender
+from src.recommender import TONE_TO_COLUMN, BookRecommender
 from tests.doubles import EMOTION_COLUMNS, FakeVectorStore
 
 KNOWN_CATEGORIES = {
@@ -28,15 +28,6 @@ REQUIRED_COLUMNS = {
     "thumbnail",
     "simple_categories",
     *EMOTION_COLUMNS,
-}
-
-# Spec: tone shown in the UI (app.py) -> emotion column it must sort by.
-TONE_TO_COLUMN = {
-    "Happy": "joy",
-    "Surprising": "surprise",
-    "Angry": "anger",
-    "Suspenseful": "fear",
-    "Sad": "sadness",
 }
 
 
@@ -73,20 +64,9 @@ def test_tagged_descriptions_match_catalog(catalog):
     assert {parse_isbn(line) for line in lines} == set(catalog["isbn13"])
 
 
-@pytest.mark.parametrize(
-    ("tone", "column"),
-    [
-        pytest.param(
-            "Happy",
-            "joy",
-            marks=pytest.mark.xfail(
-                raises=AssertionError, reason="P2: 'Happy' maps to 'happy', not 'joy'"
-            ),
-        ),
-        *[(t, c) for t, c in TONE_TO_COLUMN.items() if t != "Happy"],
-    ],
-)
+@pytest.mark.parametrize(("tone", "column"), TONE_TO_COLUMN.items())
 def test_each_ui_tone_sorts_by_its_emotion_column(catalog, tone, column):
+    # Uses the mapping the code really uses: a typo like 'happy' (P2) fails here.
     sample = catalog.head(20)
     store = FakeVectorStore([f"{isbn} description" for isbn in sample["isbn13"]])
 

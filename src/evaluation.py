@@ -10,20 +10,14 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.recommender import TONE_TO_COLUMN
+
 # (query, category, tone, k) -> isbn13 list, best first
 Recommend = Callable[[str, str | None, str | None, int], list[int]]
 
 TOP_K = 16  # books shown in the UI
 TONE_TOP = 5
 
-# Intended mapping (P2 spec). TODO(task 0.5): replace with the shared constant.
-TONE_TO_COLUMN = {
-    "Happy": "joy",
-    "Surprising": "surprise",
-    "Angry": "anger",
-    "Suspenseful": "fear",
-    "Sad": "sadness",
-}
 
 JUDGMENT_COLUMNS = ["query_id", "isbn13", "relevant", "title", "snippet"]
 
@@ -53,18 +47,16 @@ def fill_rate(ranked: Sequence[int], k: int) -> float:
     return min(len(ranked), k) / k
 
 
-def tone_lift(with_tone: Sequence[float], without_tone: Sequence[float]) -> float:
-    """Mean emotion score of the top books with the tone vs. the same query without.
+def tone_delta(with_tone: Sequence[float], without_tone: Sequence[float]) -> float:
+    """Mean emotion score of the top books with the tone minus the same query without.
 
-    Same query, same k: only the tone differs, so 1.0 means the tone changed
-    nothing. NaN when there is nothing to compare.
+    Same query, same k: only the tone differs, so 0.0 means the tone changed
+    nothing. A difference (not a ratio) stays stable when scores are near 0.
+    NaN when there is nothing to compare.
     """
     if not with_tone or not without_tone:
         return float("nan")
-    baseline = sum(without_tone) / len(without_tone)
-    if baseline == 0:
-        return float("nan")
-    return (sum(with_tone) / len(with_tone)) / baseline
+    return sum(with_tone) / len(with_tone) - sum(without_tone) / len(without_tone)
 
 
 # --- Files --------------------------------------------------------------------
@@ -172,13 +164,13 @@ def score(
     for q in queries.itertuples():
         ranked = results[q.id]
         relevant = relevant_by_query.get(q.id, set())
-        lift = float("nan")
-        # With <= TONE_TOP results both runs show the same books: lift is 1.0
+        delta = float("nan")
+        # With <= TONE_TOP results both runs show the same books: the delta is 0
         # by construction and says nothing about the tone.
         if q.tone and len(ranked) > TONE_TOP:
             column = TONE_TO_COLUMN[q.tone]
             no_tone = recommend(q.query, _none_if_empty(q.category), None, TOP_K)
-            lift = tone_lift(
+            delta = tone_delta(
                 emotions.loc[ranked[:TONE_TOP], column].tolist(),
                 emotions.loc[no_tone[:TONE_TOP], column].tolist(),
             )
@@ -189,7 +181,7 @@ def score(
                 f"p@{TOP_K}": precision_at_k(ranked, relevant, TOP_K),
                 "rr": reciprocal_rank(ranked, relevant),
                 "fill": fill_rate(ranked, TOP_K),
-                "tone_lift": lift,
+                "tone_delta": delta,
             }
         )
     return pd.DataFrame(rows).set_index("id")
