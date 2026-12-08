@@ -94,3 +94,102 @@ def test_forwards_category_id_and_q_filters(client, db_session):
     body = response.json()
     assert body["total"] == 1
     assert [item["id"] for item in body["items"]] == [target.id]
+
+
+def test_get_book_returns_full_detail_without_embedding(client, db_session):
+    fiction = make_category(db_session, "Fiction")
+    emotions = {
+        "anger": 0.1,
+        "disgust": 0.05,
+        "fear": 0.15,
+        "joy": 0.4,
+        "neutral": 0.2,
+        "sadness": 0.05,
+        "surprise": 0.05,
+    }
+    book = make_book(
+        db_session,
+        fiction,
+        title="Dune",
+        description="Desert planet.",
+        source_categories="Science Fiction",
+        authors=["Zed", "Adam"],
+        emotions=emotions,
+    )
+    db_session.commit()
+
+    response = client.get(f"/books/{book.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "id": book.id,
+        "isbn13": book.isbn13,
+        "isbn10": None,
+        "title": "Dune",
+        "subtitle": None,
+        "thumbnail": None,
+        "published_year": None,
+        "average_rating": None,
+        "num_pages": None,
+        "ratings_count": None,
+        "category": {"id": fiction.id, "name": "Fiction"},
+        "authors": ["Zed", "Adam"],
+        "description": "Desert planet.",
+        "source_categories": "Science Fiction",
+        "emotions": emotions,
+    }
+    assert "embedding" not in body
+    assert "embeddings" not in body
+
+
+def test_get_book_returns_null_emotions_when_absent(client, db_session):
+    fiction = make_category(db_session, "Fiction")
+    book = make_book(db_session, fiction, title="No Emotions")
+    db_session.commit()
+
+    response = client.get(f"/books/{book.id}")
+
+    assert response.status_code == 200
+    assert response.json()["emotions"] is None
+
+
+def test_get_book_404_and_422(client):
+    missing = client.get("/books/999999")
+    invalid = client.get("/books/abc")
+
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Book not found"}
+    assert invalid.status_code == 422
+
+
+def test_integer_overflow_params_return_422(client):
+    assert client.get("/books/2147483648").status_code == 422
+    assert client.get("/books", params={"category_id": 2147483648}).status_code == 422
+    assert (
+        client.get("/books", params={"offset": 9223372036854775808}).status_code == 422
+    )
+
+
+def test_get_book_query_count_is_constant_regardless_of_author_count(
+    client, db_session, count_queries
+):
+    fiction = make_category(db_session, "Fiction")
+    one_author = make_book(db_session, fiction, title="Solo", authors=["A1"])
+    five_authors = make_book(
+        db_session, fiction, title="Group", authors=["A1", "A2", "A3", "A4", "A5"]
+    )
+    one_id = one_author.id
+    five_id = five_authors.id
+    db_session.commit()
+
+    with count_queries() as sql_one:
+        r1 = client.get(f"/books/{one_id}")
+    with count_queries() as sql_five:
+        r5 = client.get(f"/books/{five_id}")
+
+    assert r1.status_code == 200
+    assert r5.status_code == 200
+    # 3 queries: (1) books LEFT JOIN categories, book_emotions; (2) book_authors; (3) authors.
+    assert len(sql_one) == 3
+    assert len(sql_five) == 3

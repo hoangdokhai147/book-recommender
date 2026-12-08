@@ -89,3 +89,36 @@ def test_escapes_like_wildcards_in_q(db_session):
     assert [b.id for b in pct_items] == [percent_book.id]
     assert underscore_total == 0
     assert list(underscore_items) == []
+
+
+def test_get_book_returns_book_with_authors_and_emotions(db_session):
+    fiction = make_category(db_session, "Fiction")
+    emotions = {
+        "anger": 0.1,
+        "disgust": 0.05,
+        "fear": 0.15,
+        "joy": 0.4,
+        "neutral": 0.2,
+        "sadness": 0.05,
+        "surprise": 0.05,
+    }
+    book = make_book(
+        db_session,
+        fiction,
+        title="Dune",
+        authors=["Zed", "Adam"],
+        emotions=emotions,
+    )
+    db_session.expire_all()
+
+    found = book_repo.get_book(db_session, book.id)
+
+    assert found is not None
+    assert found.id == book.id
+    assert [link.author.name for link in found.author_links] == ["Zed", "Adam"]
+    assert found.emotions is not None
+    assert found.emotions.joy == 0.4
+
+
+def test_get_book_returns_none_when_missing(db_session):
+    assert book_repo.get_book(db_session, 999999) is None

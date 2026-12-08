@@ -31,7 +31,6 @@ def list_books(
     """Return a page of books and the total matching count.
 
     Orders by (title, id) for deterministic pagination when titles collide,
-    and eager-loads category and authors with selectinload to avoid N+1 queries.
     """
     filters = _build_filters(category_id=category_id, q=q)
 
@@ -48,3 +47,16 @@ def list_books(
         .offset(offset)
     ).all()
     return items, total
+
+
+def get_book(session: Session, book_id: int) -> Book | None:
+    """Return a single book by id with category, emotions, and ordered authors."""
+    return session.scalar(
+        select(Book)
+        .where(Book.id == book_id)
+        .options(
+            joinedload(Book.category),
+            joinedload(Book.emotions),
+            selectinload(Book.author_links).selectinload(BookAuthor.author),
+        )
+    )

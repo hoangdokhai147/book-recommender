@@ -39,6 +39,28 @@ class BookSummary(BaseModel):
         return [link.author.name for link in value]
 
 
+class EmotionScores(BaseModel):
+    """Seven emotion scores associated with a book."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    anger: float
+    disgust: float
+    fear: float
+    joy: float
+    neutral: float
+    sadness: float
+    surprise: float
+
+
+class BookDetail(BookSummary):
+    """Full book detail returned by GET /books/{id}."""
+
+    description: str
+    source_categories: str | None
+    emotions: EmotionScores | None
+
+
 class BookListResponse(BaseModel):
     """Paginated response envelope for GET /books."""
 
