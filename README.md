@@ -20,7 +20,7 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 - **PostgreSQL + pgvector**: one database for the catalog (books, authors, categories, emotion scores) and the 384-dim embeddings.
 - **SQLAlchemy 2.0 + Alembic**: typed models and versioned migrations.
 - **sentence-transformers**: the `all-MiniLM-L6-v2` model for text embeddings.
-- **FastAPI**: the backend API (in development).
+- **FastAPI**: the read-only backend API (routers → repositories → models).
 - **Prototype**: Gradio UI + ChromaDB via LangChain, kept until the API serves recommendations.
 
 ## Prerequisites
@@ -57,7 +57,19 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 
 ## Usage
 
-- **Backend API (in development):** `make api`, then open `http://127.0.0.1:8000/docs`.
+- **Backend API:** `make api`, then open `http://127.0.0.1:8000/docs` for the interactive docs.
+
+    The API is read-only: the catalog is written only by the pipeline (`make seed`, `make embed`), so a fix to the data goes into the source CSV and is reproduced by re-running it.
+
+    | Endpoint | Description |
+    |---|---|
+    | `GET /health` | `200 {"status": "ok"}`, or `503` when the database is unreachable |
+    | `GET /categories` | All categories with their `book_count` |
+    | `GET /books` | Paginated list: `limit` (1–100, default 20), `offset`, `category_id`, `q` (case-insensitive title search). Returns `{items, total, limit, offset}`, ordered by title |
+    | `GET /books/{id}` | Book detail: authors in order, category, description, emotion scores (`null` if not computed) |
+
+    Errors use FastAPI's `{"detail": ...}` shape: `404` for an unknown book, `422` for invalid parameters, `500` without internal details.
+    Recommendations are not served yet (next phase).
 - **Gradio prototype** (Chroma, being replaced by the API):
     ```bash
     uv run python scripts/build_vector_db.py   # once: builds data/chroma_db_data/
@@ -88,7 +100,10 @@ book_recommender/
 ├── compose.yaml            # Postgres 17 + pgvector (dev and test databases)
 ├── alembic.ini, migration/ # Database migrations
 ├── backend/
-│   ├── main.py             # FastAPI app
+│   ├── main.py             # FastAPI app: routers, error handler
+│   ├── api/endpoints/      # health, categories, books
+│   ├── repositories/       # SQL queries (no HTTP)
+│   ├── schemas/            # Pydantic response models
 │   ├── core/config.py      # Settings from env / .env (DATABASE_URL)
 │   ├── db/                 # Engine, session, declarative base
 │   ├── models/             # SQLAlchemy models: books, authors, categories, emotions, embeddings
