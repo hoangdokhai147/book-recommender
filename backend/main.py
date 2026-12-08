@@ -1,17 +1,18 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from backend.api.endpoints import categories, health
+from backend.api.endpoints import books, categories, health
 from backend.core.config import settings
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description="Read-only API over the book catalog (DEC-13).",
+    description="Read-only API over the book catalog.",
     version="0.2.0",
 )
 
 app.include_router(health.router, tags=["health"])
 app.include_router(categories.router, prefix="/categories", tags=["categories"])
+app.include_router(books.router, prefix="/books", tags=["books"])
 
 
 @app.exception_handler(Exception)

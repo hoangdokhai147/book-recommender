@@ -27,6 +27,10 @@ def reset_schema(engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
+    # Pooled connections cache state tied to the old schema: psycopg prepares a
+    # statement after 5 runs, and the prepared plan keeps the OID of the dropped
+    # `vector` type ("cache lookup failed for type"). Start from fresh ones.
+    engine.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -77,13 +81,22 @@ def db_session(migrated) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(db_session) -> Iterator[TestClient]:
-    """HTTP client whose requests use `db_session`, so test data is visible.
+def client(migrated) -> Iterator[TestClient]:
+    """HTTP client on the test database, one fresh session per request.
+
+    Like production: a request never sees objects loaded by the test or by an
+    earlier request (identity map), so query counts and lazy loads are real.
+    Test data must therefore be committed (`db_session.commit()`) to be visible.
 
     Server errors become 500 responses instead of being re-raised in the test,
     so the error handler itself can be tested.
     """
-    app.dependency_overrides[get_db] = lambda: db_session
+
+    def fresh_session() -> Iterator[Session]:
+        with Session(migrated) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = fresh_session
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
     app.dependency_overrides.clear()
