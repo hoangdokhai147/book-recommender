@@ -14,6 +14,8 @@ dependencies = [
     "pandas>=2.3,<3",
     "numpy>=1.26",
     "python-dotenv>=1.0",
+    "pydantic-settings>=2.16.4",
+    "psycopg[binary]>=3.3.9",
 ]
 
 [dependency-groups]
@@ -53,6 +55,7 @@ pythonpath = ["."]
 addopts = "-m 'not slow' --strict-markers --import-mode=importlib"
 markers = [
     "slow: needs the real embedding model + Chroma DB (run with: uv run pytest -m slow)",
+    "db: needs Postgres from compose.yaml (docker compose up -d --wait); runs by default",
 ]
 # A known-bug test marked xfail must fail; once the bug is fixed it XPASSes and turns red,
 # forcing the marker to be removed.

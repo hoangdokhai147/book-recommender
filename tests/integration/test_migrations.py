@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def alembic_config(tmp_path, monkeypatch) -> Config:
     # env.py reads the URL from settings, so point settings at a throwaway DB.
     db_url = f"sqlite:///{tmp_path / 'migrations.db'}"
-    monkeypatch.setattr(settings, "SQLALCHEMY_DATABASE_URL", db_url)
+    monkeypatch.setattr(settings, "DATABASE_URL", db_url)
     return Config(str(ROOT / "alembic.ini"))
 
 
