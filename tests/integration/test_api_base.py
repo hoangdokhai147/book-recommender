@@ -36,7 +36,7 @@ def test_unexpected_error_is_json_500_without_internals(client):
 
     app.dependency_overrides[get_db] = broken_db
 
-    response = client.get("/categories/")
+    response = client.get("/categories")
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
