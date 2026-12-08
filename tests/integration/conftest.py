@@ -1,15 +1,21 @@
 """Fixtures for tests that need the real Postgres database (marker `db`, DEC-12)."""
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, make_url, text
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, make_url, text
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
+from backend.api.dependency import get_db
 from backend.core.config import settings
+from backend.main import app
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://book:book@localhost:5432/book_recommender_test"
@@ -21,6 +27,10 @@ def reset_schema(engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
+    # Pooled connections cache state tied to the old schema: psycopg prepares a
+    # statement after 5 runs, and the prepared plan keeps the OID of the dropped
+    # `vector` type ("cache lookup failed for type"). Start from fresh ones.
+    engine.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -61,3 +71,56 @@ def alembic_config(db_engine, monkeypatch) -> Config:
 def migrated(alembic_config, db_engine):
     command.upgrade(alembic_config, "head")
     return db_engine
+
+
+@pytest.fixture
+def db_session(migrated) -> Iterator[Session]:
+    """A session on the freshly migrated test database (schema reset per test)."""
+    with Session(migrated) as session:
+        yield session
+
+
+@pytest.fixture
+def client(migrated) -> Iterator[TestClient]:
+    """HTTP client on the test database, one fresh session per request.
+
+    Like production: a request never sees objects loaded by the test or by an
+    earlier request (identity map), so query counts and lazy loads are real.
+    Test data must therefore be committed (`db_session.commit()`) to be visible.
+
+    Server errors become 500 responses instead of being re-raised in the test,
+    so the error handler itself can be tested.
+    """
+
+    def fresh_session() -> Iterator[Session]:
+        with Session(migrated) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = fresh_session
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def count_queries(migrated):
+    """Record the SQL statements run inside a `with count_queries() as sql:` block.
+
+    Used to pin "no N+1": a list endpoint must run a fixed number of queries
+    whatever the page size.
+    """
+
+    @contextmanager
+    def _count() -> Iterator[list[str]]:
+        statements: list[str] = []
+
+        def record(conn, cursor, statement, *args):
+            statements.append(statement)
+
+        event.listen(migrated, "before_cursor_execute", record)
+        try:
+            yield statements
+        finally:
+            event.remove(migrated, "before_cursor_execute", record)
+
+    return _count
