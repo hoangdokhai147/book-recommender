@@ -45,10 +45,16 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.8",
 ]
+# Offline data jobs (backend/pipeline: embed). Not shipped with the API: online
+# query embedding will use ONNX to stay under 512 MB RAM (roadmap §4).
+pipeline = [
+    "sentence-transformers>=4.1,<5",
+    "torch>=2.7",
+]
 
 [tool.uv]
 package = false
-default-groups = ["dev", "prototype"]
+default-groups = ["dev", "prototype", "pipeline"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

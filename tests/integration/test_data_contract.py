@@ -1,13 +1,14 @@
 """Contract tests between the code and the processed data files.
 
-They read the real files in data/processed/ (no model, ~1s) and fail when the
+They read the real files in data/processed/ and fail when the
 data and the code disagree: renamed columns, new category values, or derived
-artifacts (CSV vs tagged_description.txt) that drifted apart.
+artifacts that drifted apart.
 """
 
 import pandas as pd
 import pytest
 
+from backend.pipeline.embed import build_embedding_text
 from src import config
 from src.recommender import TONE_TO_COLUMN, BookRecommender
 from tests.doubles import EMOTION_COLUMNS, FakeVectorStore
@@ -76,3 +77,16 @@ def test_each_ui_tone_sorts_by_its_emotion_column(catalog, tone, column):
 
     assert column in catalog.columns
     assert result[column].is_monotonic_decreasing
+
+
+def test_embedding_text_rebuilt_from_db_columns_matches_csv(catalog):
+    # embed.py rebuilds the text from books.isbn13 + books.description instead of
+    # storing tagged_description: this pins that the two are the same thing.
+    rebuilt = [
+        build_embedding_text(str(isbn13), description)
+        for isbn13, description in zip(
+            catalog["isbn13"], catalog["description"], strict=True
+        )
+    ]
+
+    assert rebuilt == catalog["tagged_description"].tolist()
