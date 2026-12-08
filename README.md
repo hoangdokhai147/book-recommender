@@ -1,6 +1,6 @@
 # Semantic Book Recommender
 
-A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. Leveraging `Gradio` for the user interface and `ChromaDB` for the vector database.
+A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is moving from a local prototype (`Gradio` + `ChromaDB`) to a web app built on `FastAPI` and PostgreSQL with `pgvector`.
 
 ## Features
 
@@ -17,89 +17,88 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 
 ## Architecture
 
-This project is built as a modular Python package:
-- **LangChain**: Orchestrates the data flow and vector operations.
-- **ChromaDB**: High-performance open-source vector database for semantic retrieval.
-- **HuggingFace**: Provides the `all-MiniLM-L6-v2` model for generating text embeddings.
-- **Gradio**: Powers the frontend user interface.
+- **PostgreSQL + pgvector**: one database for the catalog (books, authors, categories, emotion scores) and the 384-dim embeddings.
+- **SQLAlchemy 2.0 + Alembic**: typed models and versioned migrations.
+- **sentence-transformers**: the `all-MiniLM-L6-v2` model for text embeddings.
+- **FastAPI**: the backend API (in development).
+- **Prototype**: Gradio UI + ChromaDB via LangChain, kept until the API serves recommendations.
 
 ## Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) (manages Python and dependencies)
-- Python 3.12 (uv installs it automatically if missing)
-- `git`
+- [Docker](https://docs.docker.com/get-docker/) with Compose v2, **running** (Postgres + pgvector)
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12 and the dependencies)
+- `make` and `git`
 
-## Installation
+## Quick start
 
-1.  **Clone the repository**:
-    ```bash
-    git clone https://github.com/Do-Khai/book-recommender.git
-    cd book-recommender
-    ```
-
-2.  **Create the environment and install dependencies**:
-    ```bash
-    uv sync
-    ```
-    This creates `.venv/` with the exact versions pinned in `uv.lock`.
-    Dependency groups (see `pyproject.toml`):
-    - default (`uv sync`): core runtime + `prototype` (Gradio, Chroma, LangChain) + `dev` (pytest, ruff)
-    - notebooks: `uv sync --group notebooks` (transformers, torch, plotting, Jupyter kernel)
-
-## Setup
-
-Before running the application, you must build the vector database. This process converts all book descriptions into mathematical vectors and saves them to disk so the app loads instantly.
-
-Run the build script:
 ```bash
-uv run python scripts/build_vector_db.py
+git clone https://github.com/Do-Khai/book-recommender.git
+cd book-recommender
+make bootstrap
 ```
-*Note: This may take a few minutes depending on your computer's speed.*
+
+`make bootstrap` takes an empty machine to a database ready to query:
+
+| Step | Command | What it does |
+|---|---|---|
+| `sync` | `uv sync` | Creates `.venv/` with the versions pinned in `uv.lock` |
+| `db` | `docker compose up -d --wait` | Starts Postgres 17 + pgvector; also creates `book_recommender_test` |
+| `migrate` | `alembic upgrade head` | Creates the schema |
+| `seed` | `python -m backend.pipeline.seed` | Loads 5,197 books, 3,569 authors, 4 categories and emotion scores from `data/processed/books_with_emotions.csv` |
+| `embed` | `python -m backend.pipeline.embed` | Embeds every book with `all-MiniLM-L6-v2` into pgvector |
+
+About 40 s on an Apple M-series laptop, plus a one-time model download (~90 MB) on the first run.
+Every step is idempotent: running `make bootstrap` again changes nothing and takes about 12 s.
+Run `make` to list all targets.
+
+Configuration is optional: the defaults match `compose.yaml`. To change them (for example the port), copy `.env.example` to `.env`.
+
+To start over from an empty database: `docker compose down -v && make bootstrap`.
 
 ## Usage
 
-1.  **Start the Gradio app**:
+- **Backend API (in development):** `make api`, then open `http://127.0.0.1:8000/docs`.
+- **Gradio prototype** (Chroma, being replaced by the API):
     ```bash
-    uv run python app.py
+    uv run python scripts/build_vector_db.py   # once: builds data/chroma_db_data/
+    uv run python app.py                       # http://127.0.0.1:7860
     ```
-    Then open the URL shown in the terminal (usually `http://127.0.0.1:7860`).
-
-2.  **Explore**:
-    - Enter a query like *"detective solves a cold case"*.
-    - Select a Tone (e.g., *Suspenseful*).
-    - Click **Find recommendations**.
-
-3.  **Backend API (in development)**:
-    ```bash
-    uv run alembic upgrade head
-    uv run uvicorn backend.main:app --reload
-    ```
-    API docs at `http://127.0.0.1:8000/docs`.
 
 ## Development
 
 ```bash
-uv run pytest          # run tests
-uv run ruff check .    # lint
+make test    # pytest; needs the database (tests use book_recommender_test only)
+make lint    # ruff
+uv run pytest -m slow                      # also run the slow tests (real model, Chroma)
+uv run python scripts/evaluate.py          # offline quality metrics (data/eval/)
+uv run python scripts/check_embedding_parity.py  # compare pgvector with Chroma
 uv add <package>                 # add a runtime dependency
 uv add --group <group> <package> # add to a dependency group
 ```
+
+Dependency groups (see `pyproject.toml`):
+- default (`uv sync`): core runtime + `dev` (pytest, ruff) + `pipeline` (sentence-transformers, torch: offline jobs) + `prototype` (Gradio, Chroma, LangChain)
+- notebooks: `uv sync --group notebooks` (transformers, plotting, Jupyter kernel)
 
 ## Project Structure
 
 ```text
 book_recommender/
-├── app.py                  # Main application entry point
-├── pyproject.toml          # Project metadata & dependency groups
-├── uv.lock                 # Exact pinned versions (commit this)
-├── scripts/
-│   └── build_vector_db.py  # Script to generate vector embeddings
-├── src/
-│   ├── config.py           # Configuration settings
-│   ├── data_loader.py      # Data ingestion logic
-│   ├── my_chroma.py        # Vector database wrapper
-│   └── recommender.py      # Core recommendation engine
+├── Makefile                # make bootstrap / db / migrate / seed / embed / test / api
+├── compose.yaml            # Postgres 17 + pgvector (dev and test databases)
+├── alembic.ini, migration/ # Database migrations
+├── backend/
+│   ├── main.py             # FastAPI app
+│   ├── core/config.py      # Settings from env / .env (DATABASE_URL)
+│   ├── db/                 # Engine, session, declarative base
+│   ├── models/             # SQLAlchemy models: books, authors, categories, emotions, embeddings
+│   └── pipeline/           # Offline jobs: seed (CSV -> Postgres), embed (-> pgvector)
+├── app.py                  # Gradio prototype
+├── src/                    # Prototype recommender (Chroma) + evaluation helpers
+├── scripts/                # build_vector_db, evaluate, check_embedding_parity
+├── tests/                  # unit/ (no DB) and integration/ (Postgres)
 └── data/
-    ├── processed/          # Cleaned CSV and text files
-    └── chroma_db_data/     # Persistent Vector Database (generated)
+    ├── processed/          # Cleaned CSV (source of truth for seed)
+    ├── eval/               # Hand-labelled queries and judgments
+    └── chroma_db_data/     # Prototype vector store (generated, not committed)
 ```
