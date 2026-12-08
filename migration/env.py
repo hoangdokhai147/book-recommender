@@ -10,6 +10,10 @@ BASE_DIR = (
 )  # Folder contains alembicx.intersection(y)
 sys.path.append(str(BASE_DIR))
 
+# `import backend.models` registers every model on Base.metadata. Without it
+# the metadata is empty and autogenerate would emit DROP for every table (B1).
+# Imported here, not in base.py, to avoid a circular import.
+import backend.models  # noqa: E402, F401
 from backend.core.config import settings
 from backend.db.base import Base  # Contain model metadata
 
