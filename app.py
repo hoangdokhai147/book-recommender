@@ -1,7 +1,7 @@
 import gradio as gr
 from dotenv import load_dotenv
 from src import data_loader, my_chroma
-from src.recommender import BookRecommender
+from src.recommender import TONE_TO_COLUMN, BookRecommender
 
 load_dotenv()
 
@@ -23,7 +23,7 @@ def recommend_books(query: str, category: str = None, tone: str = None):
 
 # UI Setup
 categories = ["All"] + sorted(books["simple_categories"].unique())
-tones = ["All"] + ["Happy", "Surprising", "Angry", "Suspenseful", "Sad"]
+tones = ["All"] + list(TONE_TO_COLUMN)
 
 with gr.Blocks() as dashboard:
     gr.Markdown("# Semantic book recommender")

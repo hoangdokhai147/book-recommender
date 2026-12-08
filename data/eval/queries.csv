@@ -1,0 +1,31 @@
+id,query,category,tone,note
+q01,a story about a dog and loyalty,,,Baseline semantic query without filters; tests narrative form + central theme
+q02,"a book about World War II in Japan, historical nonfiction",Nonfiction,,Multi-constraint (era+place+form) with category filter
+q03,a novel about survival in the wilderness,,Suspenseful,Tests tone dropdown (tone_lift on fear) without category filter
+q04,a heartwarming novel about an unlikely friendship between neighbors,Fiction,,Mood word in query text ('heartwarming'); no tone dropdown
+q05,books about coping with grief and losing a loved one,,,Abstract emotional theme; tests semantic match without exact keyword overlap
+q06,a funny adventure story about talking animals for young readers,Children's Fiction,Happy,Audience + form + Children's Fiction filter + Happy tone (tests P2 & P3)
+q07,"science and space exploration explained for kids, illustrated or easy to read",Children's Nonfiction,,Children's Nonfiction filter + audience constraint
+q08,a psychological thriller with an unexpected plot twist,Fiction,Surprising,Tests tone_lift on 'surprise' + Fiction filter
+q09,a memoir about growing up during wartime in Europe,Nonfiction,Sad,Narrative nonfiction (memoir) + era/place constraints + Sad tone
+q10,stories about social injustice and fighting back against corruption,Fiction,Angry,Tests tone_lift on 'anger' + thematic centrality
+q11,practical guide to building better daily habits and productivity,Nonfiction,,Self-help / practical nonfiction (opposite of 'a story' narrative form)
+q12,a mystery set in Victorian London with a female detective,Fiction,Suspenseful,Multi-constraint (era + place + protagonist) + Suspenseful tone
+q13,a short novel about a family dealing with memory loss,,,Tests central theme vs adjacent medical/self-help books (no category filter)
+q14,cozy mystery set in a small bookshop or bakery,Fiction,,Short natural user query; tests genre + setting without tone filter
+q15,a biography of a famous female scientist or mathematician,Nonfiction,,Tests specific nonfiction sub-form (biography) + gender/profession constraint
+q16,a slow-burn sci-fi novel about first contact and alien communication,Fiction,Surprising,Sci-fi subgenre + specific plot + Surprising tone
+q17,personal finance and investing basics for beginners,Nonfiction,,Practical nonfiction; tests beginner-level constraint
+q18,a bedtime picture book about stars and the night sky for toddlers,Children's Fiction,Happy,Very young audience + Happy tone (tests P2 & P3)
+q19,true crime story about an unsolved heist or art theft,Nonfiction,Suspenseful,Narrative nonfiction + Suspenseful tone
+q20,a dark gothic horror novel set in an isolated manor or castle,Fiction,Suspenseful,Mood + setting + genre + Suspenseful tone
+q21,how dinosaurs lived and went extinct for elementary school kids,Children's Nonfiction,,Kids nonfiction; tests factual/educational form vs dinosaur storybooks
+q22,a witty romantic comedy about two rivals forced to work together,Fiction,Happy,Tropes + mood ('witty') + Happy tone
+q23,books about the history of ancient Rome and its emperors,,,Unfiltered; tests nonfiction history vs Roman historical fiction
+q24,a coming-of-age story about immigrating to a new country,,,Unfiltered; tests central theme + narrative form ('story')
+q25,epic fantasy with magic systems and political intrigue,,,Unfiltered; broad genre + multi-element query
+q26,a heartbreaking story about war and separated siblings,,Sad,Mood word in query + Sad tone
+q27,essays and commentary on climate change and environmental policy,Nonfiction,Angry,Form constraint (essays/policy) + Angry tone
+q28,a novel about cooking and food bringing a family together,,,Unfiltered; tests narrative fiction vs recipe cookbooks (keyword trap)
+q29,an illustrated guide to animals and wildlife habitats for children,Children's Nonfiction,,Kids nonfiction + wildlife topic
+q30,classic detective stories featuring clever puzzles and locked-room mysteries,Fiction,Surprising,Subgenre ('locked-room') + Surprising tone

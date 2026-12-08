@@ -2,10 +2,12 @@
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
 
 # Virtual Environment
+.venv/
 venv/
-.python-version
 
 # Environment Variables
 .env
@@ -15,3 +17,8 @@ venv/
 
 # Data (Generated DBs and large files)
 data/chroma_db_data/
+
+*.db
+docs/
+CLAUDE.md
+.coverage
