@@ -6,40 +6,12 @@ generate. Catches B1 (models not imported in env.py) and any model change
 without a migration. The constraint tests pin the ERD decisions in the DB itself.
 """
 
-from pathlib import Path
-
 import pytest
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from backend.core.config import settings
-
 pytestmark = pytest.mark.db
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def reset_schema(engine) -> None:
-    with engine.begin() as conn:
-        conn.execute(text("DROP SCHEMA public CASCADE"))
-        conn.execute(text("CREATE SCHEMA public"))
-
-
-@pytest.fixture
-def alembic_config(db_engine, monkeypatch) -> Config:
-    # env.py reads the URL from settings, so point it at the test database.
-    url = db_engine.url.render_as_string(hide_password=False)
-    monkeypatch.setattr(settings, "DATABASE_URL", url)
-    reset_schema(db_engine)
-    return Config(str(ROOT / "alembic.ini"))
-
-
-@pytest.fixture
-def migrated(alembic_config, db_engine):
-    command.upgrade(alembic_config, "head")
-    return db_engine
 
 
 @pytest.fixture

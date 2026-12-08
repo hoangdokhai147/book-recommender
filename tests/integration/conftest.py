@@ -1,14 +1,26 @@
 """Fixtures for tests that need the real Postgres database (marker `db`, DEC-12)."""
 
 import os
+from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, make_url
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.exc import OperationalError
+
+from backend.core.config import settings
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://book:book@localhost:5432/book_recommender_test"
 )
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def reset_schema(engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
 
 
 @pytest.fixture(scope="session")
@@ -34,3 +46,18 @@ def db_engine():
         )
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def alembic_config(db_engine, monkeypatch) -> Config:
+    # env.py reads the URL from settings, so point it at the test database.
+    url = db_engine.url.render_as_string(hide_password=False)
+    monkeypatch.setattr(settings, "DATABASE_URL", url)
+    reset_schema(db_engine)
+    return Config(str(ROOT / "alembic.ini"))
+
+
+@pytest.fixture
+def migrated(alembic_config, db_engine):
+    command.upgrade(alembic_config, "head")
+    return db_engine
