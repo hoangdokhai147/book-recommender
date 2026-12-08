@@ -20,7 +20,11 @@ class BookRecommender:
             int(recommendation.page_content.strip('"').split()[0])
             for recommendation in recommendations
         ]
-        books_recs = self.books[self.books["isbn13"].isin(isbn13_list)].head(
+        # Inner merge keeps the order of the left keys (similarity order) and
+        # drops ISBNs missing from the catalog. dict.fromkeys de-duplicates
+        # while keeping the first (most similar) occurrence.
+        candidates = pd.DataFrame({"isbn13": list(dict.fromkeys(isbn13_list))})
+        books_recs = candidates.merge(self.books, on="isbn13", how="inner").head(
             final_top_k
         )
 

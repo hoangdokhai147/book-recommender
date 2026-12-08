@@ -69,6 +69,21 @@ def test_ignores_isbns_that_are_not_in_the_catalog(books_df, labels):
     assert labels(result) == ["A"]
 
 
+def test_results_follow_similarity_order(recommender, labels):
+    # P1 (fixed): most similar first, not catalog order.
+    result = recommender.retrieve_recommendations("q", final_top_k=3)
+
+    assert labels(result) == ["E", "C", "A"]
+
+
+def test_book_returned_twice_by_the_store_appears_once(books_df, labels):
+    store = FakeVectorStore([make_page_content(label) for label in ["C", "A", "C"]])
+
+    result = BookRecommender(store, books_df).retrieve_recommendations("q")
+
+    assert labels(result) == ["C", "A"]
+
+
 @pytest.mark.parametrize(("final_top_k", "expected_len"), [(1, 1), (3, 3), (10, 5)])
 def test_returns_at_most_final_top_k_books(recommender, final_top_k, expected_len):
     result = recommender.retrieve_recommendations("q", final_top_k=final_top_k)
@@ -118,16 +133,6 @@ def test_does_not_mutate_the_catalog(recommender, books_df):
 
 
 # --- Known bugs (correct behaviour, expected to fail until fixed) -------------------
-
-
-@pytest.mark.xfail(
-    raises=AssertionError,
-    reason="P1: isin() keeps catalog order instead of similarity order",
-)
-def test_results_follow_similarity_order(recommender, labels):
-    result = recommender.retrieve_recommendations("q", final_top_k=3)
-
-    assert labels(result) == ["E", "C", "A"]
 
 
 @pytest.mark.xfail(
