@@ -1,19 +1,27 @@
-from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
-from backend.api.endpoints import authors, books, categories
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from backend.api.endpoints import categories, health
+from backend.core.config import settings
 
 app = FastAPI(
-    title="Book Management API",
-    description="API for managing books, authors, categories and book covers",
-    version="1.0.0",
+    title=settings.PROJECT_NAME,
+    description="Read-only API over the book catalog (DEC-13).",
+    version="0.2.0",
 )
 
-# Include routers
-app.include_router(authors.router, prefix="/authors", tags=["authors"])
-app.include_router(books.router, prefix="/books", tags=["books"])
+app.include_router(health.router, tags=["health"])
 app.include_router(categories.router, prefix="/categories", tags=["categories"])
 
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to the Book Management API"}
+@app.exception_handler(Exception)
+def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # Same {"detail": ...} shape as FastAPI's 404/422, and no internals leaked.
+    # No logging here: Starlette re-raises after sending this response, and the
+    # server (uvicorn) logs the traceback once.
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    return RedirectResponse("/docs")
