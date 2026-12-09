@@ -6,6 +6,8 @@ conftest.py is for fixtures and is not meant to be imported directly.
 
 from dataclasses import dataclass
 
+from backend.ml.embedder import MODEL_NAME
+
 EMOTION_COLUMNS = ["anger", "disgust", "fear", "joy", "neutral", "sadness", "surprise"]
 
 ISBN = {
@@ -57,7 +59,8 @@ class FakeEmbedder:
     and records the texts it was asked to embed.
     """
 
-    model_name = "fake/model"
+    # Same name as the real model: test vectors are stored under MODEL_NAME.
+    model_name = MODEL_NAME
 
     def __init__(self, vector: list[float] | None = None, dim: int = 384):
         self.vector = vector if vector is not None else [1.0] + [0.0] * (dim - 1)
