@@ -48,3 +48,21 @@ class FakeVectorStore:
 def make_page_content(label: str) -> str:
     """Same format as data/processed/tagged_description.txt: '<isbn13> <description>'."""
     return f"{ISBN[label]} Description of book {label}."
+
+
+class FakeEmbedder:
+    """Stands in for backend.ml.embedder.Embedder: no model, no torch.
+
+    Returns `vector` for every text (default: unit vector on the first axis)
+    and records the texts it was asked to embed.
+    """
+
+    model_name = "fake/model"
+
+    def __init__(self, vector: list[float] | None = None, dim: int = 384):
+        self.vector = vector if vector is not None else [1.0] + [0.0] * (dim - 1)
+        self.texts: list[str] = []
+
+    def embed(self, text: str) -> list[float]:
+        self.texts.append(text)
+        return list(self.vector)

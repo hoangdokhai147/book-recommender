@@ -1,10 +1,23 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from backend.api.endpoints import books, categories, health
 from backend.core.config import settings
+from backend.ml.embedder import SentenceTransformerEmbedder
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    # Load the model once per process, not per request (it takes seconds).
+    app.state.embedder = SentenceTransformerEmbedder(device=settings.EMBEDDER_DEVICE)
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.PROJECT_NAME,
     description="Read-only API over the book catalog.",
     version="0.2.0",
