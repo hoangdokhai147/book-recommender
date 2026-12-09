@@ -1,12 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_db
+from backend.api.params import MAX_PG_INT, DbId
 from backend.repositories import book as book_repo
 from backend.schemas.book import BookDetail, BookListResponse
-
-# Postgres 32-bit signed INTEGER upper bound; prevents DataError -> 500 on overflow.
-MAX_PG_INT = 2_147_483_647
 
 router = APIRouter()
 
@@ -15,7 +13,7 @@ router = APIRouter()
 def list_books(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=MAX_PG_INT),
-    category_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT),
+    category_id: DbId | None = None,
     q: str | None = Query(default=None, max_length=100),
     db: Session = Depends(get_db),
 ):
@@ -28,7 +26,7 @@ def list_books(
 
 @router.get("/{book_id}", response_model=BookDetail)
 def get_book(
-    book_id: int = Path(ge=1, le=MAX_PG_INT),
+    book_id: DbId,
     db: Session = Depends(get_db),
 ):
     """Single book detail with description, source_categories, and optional emotions."""

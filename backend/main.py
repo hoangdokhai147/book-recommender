@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from backend.api.endpoints import books, categories, health
+from backend.api.endpoints import books, categories, health, recommendations
 from backend.core.config import settings
 from backend.ml.embedder import SentenceTransformerEmbedder
 
@@ -26,6 +26,9 @@ app = FastAPI(
 app.include_router(health.router, tags=["health"])
 app.include_router(categories.router, prefix="/categories", tags=["categories"])
 app.include_router(books.router, prefix="/books", tags=["books"])
+app.include_router(
+    recommendations.router, prefix="/recommendations", tags=["recommendations"]
+)
 
 
 @app.exception_handler(Exception)
