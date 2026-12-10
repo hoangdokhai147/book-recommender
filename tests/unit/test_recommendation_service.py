@@ -46,3 +46,25 @@ def test_service_embeds_and_fetches_50_candidates_before_reranking(
         (session, embedder.vector, embedder.model_name, 50, 12),
     ]
     assert [item.book.title for item in result] == ["B"]
+
+
+def test_service_uses_the_tone_lambda_it_was_given(monkeypatch):
+    # A has the best similarity, B the most joy: lambda decides the order.
+    candidates = [
+        SimpleNamespace(Book=_book("A", 0.0), similarity=0.9),
+        SimpleNamespace(Book=_book("B", 1.0), similarity=0.6),
+    ]
+    monkeypatch.setattr(
+        recommendation_service.book_repo,
+        "nearest_books",
+        lambda *args, **kwargs: candidates,
+    )
+
+    def top_title(tone_lambda):
+        service = recommendation_service.RecommendationService(
+            object(), FakeEmbedder(), tone_lambda=tone_lambda
+        )
+        return service.recommend("query", tone="Happy", limit=1)[0].book.title
+
+    assert top_title(0.0) == "A"
+    assert top_title(1.0) == "B"

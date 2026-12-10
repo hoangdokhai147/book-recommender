@@ -22,9 +22,14 @@ TONE_LAMBDA = 0.5
 
 
 class RecommendationService:
-    def __init__(self, session: Session, embedder: Embedder):
+    def __init__(
+        self, session: Session, embedder: Embedder, tone_lambda: float = TONE_LAMBDA
+    ):
+        # tone_lambda is a parameter only so the eval script can compare values;
+        # the API always uses the default.
         self.session = session
         self.embedder = embedder
+        self.tone_lambda = tone_lambda
 
     def recommend(
         self,
@@ -44,7 +49,7 @@ class RecommendationService:
         )
         candidates = [(row.Book, row.similarity) for row in rows]
         emotion_column = TONE_TO_COLUMN[tone] if tone is not None else None
-        ranked = rerank(candidates, emotion_column, TONE_LAMBDA)
+        ranked = rerank(candidates, emotion_column, self.tone_lambda)
         return ranked[:limit]
 
 
