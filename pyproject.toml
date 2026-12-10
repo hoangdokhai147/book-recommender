@@ -20,28 +20,23 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Current prototype (Gradio + Chroma + LangChain). To be removed after Phase 3 (DEC-2).
-prototype = [
-    "gradio>=6.0.2,<7",
+# Research notebooks only (uv sync --group notebooks). LangChain + Chroma are
+# for notebooks/vector-search.ipynb, which the pipeline and the API replaced.
+notebooks = [
+    { include-group = "pipeline" },
     "chromadb>=1.0.12,<1.1",
     "langchain-community>=0.3,<0.4",
     "langchain-text-splitters>=0.3,<0.4",
     "langchain-chroma>=0.2.4,<0.3",
     "langchain-huggingface>=0.2,<0.3",
-    "sentence-transformers>=4.1,<5",
-]
-# Offline work only: notebooks and data pipeline
-notebooks = [
-    { include-group = "prototype" },
     "ipykernel>=6.29",
     "matplotlib>=3.10",
     "seaborn>=0.13",
     "transformers>=4.57,<5",
-    "torch>=2.7",
     "tqdm>=4.67",
 ]
 dev = [
-    "httpx>=0.28",
+    "httpx2>=2.17",
     "pytest>=8",
     "pytest-cov>=7.1.0",
     "ruff>=0.8",
@@ -55,14 +50,14 @@ pipeline = [
 
 [tool.uv]
 package = false
-default-groups = ["dev", "prototype", "pipeline"]
+default-groups = ["dev", "pipeline"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-m 'not slow' --strict-markers --import-mode=importlib"
 markers = [
-    "slow: needs the real embedding model + Chroma DB (run with: uv run pytest -m slow)",
+    "slow: needs the real embedding model or the full catalog (run with: uv run pytest -m slow)",
     "db: needs Postgres from compose.yaml (docker compose up -d --wait); runs by default",
 ]
 # A known-bug test marked xfail must fail; once the bug is fixed it XPASSes and turns red,
