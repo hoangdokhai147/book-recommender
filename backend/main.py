@@ -6,13 +6,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from backend.api.endpoints import books, categories, health, recommendations
 from backend.core.config import settings
-from backend.ml.embedder import SentenceTransformerEmbedder
+from backend.ml.embedder import FastEmbedEmbedder
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Load the model once per process, not per request (it takes seconds).
-    app.state.embedder = SentenceTransformerEmbedder(device=settings.EMBEDDER_DEVICE)
+    app.state.embedder = FastEmbedEmbedder()
     yield
 
 

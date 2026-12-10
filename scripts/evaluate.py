@@ -27,7 +27,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from backend import evaluation
 from backend.core.tones import Tone
 from backend.db.session import engine
-from backend.ml.embedder import SentenceTransformerEmbedder
+from backend.ml.embedder import FastEmbedEmbedder
 from backend.models.category import Category
 from backend.pipeline.seed import DEFAULT_CSV_PATH
 from backend.services.recommendation import TONE_LAMBDA, RecommendationService
@@ -39,7 +39,7 @@ def service_recommender(tone_lambda: float) -> evaluation.Recommend:
     session = Session(engine)
     category_ids = dict(session.execute(select(Category.name, Category.id)).all())
     service = RecommendationService(
-        session, SentenceTransformerEmbedder(), tone_lambda=tone_lambda
+        session, FastEmbedEmbedder(), tone_lambda=tone_lambda
     )
 
     def recommend(query, category, tone, k):

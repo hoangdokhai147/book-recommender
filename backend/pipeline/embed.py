@@ -23,9 +23,11 @@ DEFAULT_BATCH_SIZE = 256
 
 
 class Encoder(Protocol):
-    """What the pipeline needs from a model; SentenceTransformer satisfies it."""
+    """What the pipeline needs from a model; FastEmbedEmbedder satisfies it."""
 
-    def encode(self, sentences: list[str], **kwargs: Any) -> np.ndarray: ...
+    def embed_many(self, texts: list[str]) -> np.ndarray:
+        """Unit vectors, one row per text, in input order."""
+        ...
 
 
 def build_embedding_text(isbn13: str, description: str) -> str:
@@ -70,12 +72,7 @@ def embed_books(
 
     for start in range(0, len(todo), batch_size):
         batch = todo[start : start + batch_size]
-        vectors = encoder.encode(
-            [text for _, text in batch],
-            # Cosine (pgvector) and L2 (Chroma) rank alike only on unit vectors.
-            normalize_embeddings=True,
-            convert_to_numpy=True,
-        )
+        vectors = encoder.embed_many([text for _, text in batch])
         with engine.begin() as conn:
             upsert_embeddings(
                 conn,
@@ -91,10 +88,8 @@ def embed_books(
 
 
 def main() -> None:
-    # Heavy imports stay here so tests and the API never load torch.
-    from sentence_transformers import SentenceTransformer
-
     from backend.db.session import engine
+    from backend.ml.embedder import FastEmbedEmbedder
 
     parser = argparse.ArgumentParser(description="Embed book descriptions.")
     parser.add_argument("--force", action="store_true", help="re-embed every book")
@@ -102,8 +97,8 @@ def main() -> None:
     args = parser.parse_args()
 
     started = time.perf_counter()
-    encoder = SentenceTransformer(MODEL_NAME)
-    print(f"Loaded {MODEL_NAME} on {encoder.device}")
+    encoder = FastEmbedEmbedder(MODEL_NAME)
+    print(f"Loaded {MODEL_NAME} (ONNX Runtime) in {time.perf_counter() - started:.1f}s")
     count = embed_books(engine, encoder, MODEL_NAME, args.force, args.batch_size)
     print(f"Embedded {count} books in {time.perf_counter() - started:.1f}s")
 

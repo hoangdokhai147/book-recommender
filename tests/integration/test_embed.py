@@ -2,7 +2,7 @@
 
 A fake encoder stands in for the model: the tests check what the pipeline
 decides to embed and how it writes, not the model itself (that is the job of
-scripts/check_embedding_parity.py).
+tests/unit/test_embedder.py).
 """
 
 import numpy as np
@@ -17,16 +17,16 @@ pytestmark = pytest.mark.db
 
 
 class FakeEncoder:
-    """Returns a constant vector per call and records every text it was given."""
+    """Returns a constant vector per text and records every batch it was given."""
 
     def __init__(self, value: float = 0.5):
         self.value = value
         self.texts: list[str] = []
-        self.kwargs: list[dict] = []
+        self.batches: list[list[str]] = []
 
-    def encode(self, texts, **kwargs):
+    def embed_many(self, texts):
         self.texts.extend(texts)
-        self.kwargs.append(kwargs)
+        self.batches.append(list(texts))
         return np.full((len(texts), EMBEDDING_DIM), self.value, dtype=np.float32)
 
 
@@ -78,16 +78,6 @@ def test_embeds_every_book_with_the_text_format_and_model_name(migrated, books):
     assert all(vec.shape == (EMBEDDING_DIM,) for vec in stored.values())
 
 
-def test_asks_the_encoder_for_unit_length_vectors(migrated, books):
-    # pgvector ranks by cosine; Chroma ranked by L2. They agree only on
-    # normalized vectors, so the pipeline must not rely on the model doing it.
-    encoder = FakeEncoder()
-
-    embed_books(migrated, encoder, MODEL_NAME)
-
-    assert all(kw.get("normalize_embeddings") is True for kw in encoder.kwargs)
-
-
 def test_second_run_embeds_nothing(migrated, books):
     embed_books(migrated, FakeEncoder(), MODEL_NAME)
     encoder = FakeEncoder()
@@ -129,7 +119,7 @@ def test_small_batches_cover_every_book(migrated, books):
     count = embed_books(migrated, encoder, MODEL_NAME, batch_size=2)
 
     assert count == 3
-    assert len(encoder.kwargs) == 2  # batches of 2 + 1
+    assert [len(batch) for batch in encoder.batches] == [2, 1]
     assert len(_embeddings(migrated)) == 3
 
 
