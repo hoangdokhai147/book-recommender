@@ -1,15 +1,8 @@
 import pandas as pd
-from . import config
 
-# Tones offered in the UI -> emotion column used to re-rank. Single source for
-# app.py, the recommender, the evaluation and the contract tests (D4).
-TONE_TO_COLUMN = {
-    "Happy": "joy",
-    "Surprising": "surprise",
-    "Angry": "anger",
-    "Suspenseful": "fear",
-    "Sad": "sadness",
-}
+from backend.core.tones import TONE_TO_COLUMN
+
+from . import config
 
 
 class BookRecommender:

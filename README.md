@@ -5,13 +5,14 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 ## Features
 
 - **Semantic Search**: Find books by describing them in your own words (e.g., *"A heartwarming story about a dog"*).
-- **Emotion Filtering**: Filter recommendations by emotional tone:
+- **Emotional tone**: Re-rank recommendations toward a tone while keeping them on topic:
     - 😃 Happy
     - 😢 Sad
     - 😲 Surprising
     - 😨 Suspenseful/Fear
     - 😠 Angry
-- **Hybrid Filtering**: Combine semantic search with traditional category filters (Fiction, Mystery, etc.).
+- **Category filter**: Fiction, Nonfiction, Children's Fiction or Children's Nonfiction, applied inside the vector search so a small category still returns a full page.
+- **Similar books**: Books closest in meaning to one you already know.
 - **Interactive UI**: Clean, glassmorphism-styled dashboard built with Gradio.
 - **Local & Privacy First**: Runs entirely locally using HuggingFace embeddings and ChromaDB.
 
@@ -20,8 +21,9 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 - **PostgreSQL + pgvector**: one database for the catalog (books, authors, categories, emotion scores) and the 384-dim embeddings.
 - **SQLAlchemy 2.0 + Alembic**: typed models and versioned migrations.
 - **sentence-transformers**: the `all-MiniLM-L6-v2` model for text embeddings.
-- **FastAPI**: the read-only backend API (routers → repositories → models).
-- **Prototype**: Gradio UI + ChromaDB via LangChain, kept until the API serves recommendations.
+- **FastAPI**: the read-only backend API (routers → services → repositories → models). The embedding model is loaded once at startup.
+- **Recommendation**: embed the query → exact cosine search over the 50 nearest books in pgvector (category filter in SQL) → re-rank by `0.5 · similarity + 0.5 · tone score`, both min-max normalized.
+- **Prototype**: Gradio UI + ChromaDB via LangChain, kept for comparison until it is removed.
 
 ## Prerequisites
 
@@ -67,9 +69,12 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
     | `GET /categories` | All categories with their `book_count` |
     | `GET /books` | Paginated list: `limit` (1–100, default 20), `offset`, `category_id`, `q` (case-insensitive title search). Returns `{items, total, limit, offset}`, ordered by title |
     | `GET /books/{id}` | Book detail: authors in order, category, description, emotion scores (`null` if not computed) |
+    | `GET /recommendations` | `q` (1–500 characters, required), `category_id`, `tone` (`Happy`, `Surprising`, `Angry`, `Suspenseful`, `Sad`), `limit` (1–50, default 16). Returns `[{book, similarity, score}]`, best first. `similarity` is the cosine similarity; `score` ranks within this result only |
+    | `GET /books/{id}/similar` | `limit` (1–50, default 8). Books closest to this book's stored embedding, itself excluded: `[{book, similarity}]`. `404` if the book or its embedding is missing |
 
     Errors use FastAPI's `{"detail": ...}` shape: `404` for an unknown book, `422` for invalid parameters, `500` without internal details.
-    Recommendations are not served yet (next phase).
+
+    The API loads `all-MiniLM-L6-v2` at startup (about 8 s, about 500 MB of RAM). Set `EMBEDDER_DEVICE=cpu` to force the CPU, as on a server; by default the library picks one (MPS on a Mac).
 - **Gradio prototype** (Chroma, being replaced by the API):
     ```bash
     uv run python scripts/build_vector_db.py   # once: builds data/chroma_db_data/
@@ -82,7 +87,8 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 make test    # pytest; needs the database (tests use book_recommender_test only)
 make lint    # ruff
 uv run pytest -m slow                      # also run the slow tests (real model, Chroma)
-uv run python scripts/evaluate.py          # offline quality metrics (data/eval/)
+uv run python scripts/evaluate.py          # offline quality metrics (data/eval/), Chroma prototype
+uv run python scripts/evaluate.py --engine service  # same metrics through the API's RecommendationService
 uv run python scripts/check_embedding_parity.py  # compare pgvector with Chroma
 uv add <package>                 # add a runtime dependency
 uv add --group <group> <package> # add to a dependency group
@@ -100,11 +106,13 @@ book_recommender/
 ├── compose.yaml            # Postgres 17 + pgvector (dev and test databases)
 ├── alembic.ini, migration/ # Database migrations
 ├── backend/
-│   ├── main.py             # FastAPI app: routers, error handler
-│   ├── api/endpoints/      # health, categories, books
+│   ├── main.py             # FastAPI app: routers, error handler, model loaded at startup
+│   ├── api/endpoints/      # health, categories, books, recommendations
+│   ├── services/           # Recommendation: embed, search, tone re-ranking
+│   ├── ml/embedder.py      # Embedding model behind a small interface (shared model name)
 │   ├── repositories/       # SQL queries (no HTTP)
 │   ├── schemas/            # Pydantic response models
-│   ├── core/config.py      # Settings from env / .env (DATABASE_URL)
+│   ├── core/               # Settings from env / .env; tones and their emotion columns
 │   ├── db/                 # Engine, session, declarative base
 │   ├── models/             # SQLAlchemy models: books, authors, categories, emotions, embeddings
 │   └── pipeline/           # Offline jobs: seed (CSV -> Postgres), embed (-> pgvector)

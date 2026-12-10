@@ -2,7 +2,8 @@
 
 import pytest
 
-from tests.integration.factories import make_book, make_category
+from backend.models.books import BookEmbedding
+from tests.integration.factories import make_book, make_category, vector
 
 pytestmark = pytest.mark.db
 
@@ -193,3 +194,100 @@ def test_get_book_query_count_is_constant_regardless_of_author_count(
     # 3 queries: (1) books LEFT JOIN categories, book_emotions; (2) book_authors; (3) authors.
     assert len(sql_one) == 3
     assert len(sql_five) == 3
+
+
+def test_similar_books_use_saved_vector_exclude_source_and_do_not_embed(
+    client, db_session, embedder, count_queries
+):
+    fiction = make_category(db_session)
+    source = make_book(
+        db_session,
+        fiction,
+        title="Source",
+        authors=["Source author"],
+        embedding=vector(1),
+    )
+    closest = make_book(
+        db_session,
+        fiction,
+        title="Closest",
+        authors=["Closest author"],
+        embedding=vector(1, 1),
+    )
+    farther = make_book(
+        db_session,
+        fiction,
+        title="Farther",
+        authors=["Farther author"],
+        embedding=vector(0, 1),
+    )
+    db_session.add(
+        BookEmbedding(
+            book_id=source.id, model="aaa-other-model", embedding=vector(0, 1)
+        )
+    )
+    source_id = source.id
+    db_session.commit()
+
+    with count_queries() as sql:
+        response = client.get(f"/books/{source_id}/similar")
+
+    assert response.status_code == 200
+    items = response.json()
+    assert [item["book"]["id"] for item in items] == [closest.id, farther.id]
+    assert [item["similarity"] for item in items] == pytest.approx([2**-0.5, 0.0])
+    assert all(set(item) == {"book", "similarity"} for item in items)
+    assert source_id not in [item["book"]["id"] for item in items]
+    assert embedder.texts == []
+    # 4 SQL statements: stored embedding, nearest_books, book-author links, authors.
+    assert len(sql) == 4
+
+
+@pytest.mark.parametrize("has_book", [False, True])
+def test_similar_books_returns_404_when_book_or_embedding_is_missing(
+    client, db_session, has_book
+):
+    if has_book:
+        book = make_book(db_session, make_category(db_session))
+        book_id = book.id
+        db_session.commit()
+    else:
+        book_id = 999999
+
+    response = client.get(f"/books/{book_id}/similar")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Book or embedding not found"}
+
+
+def test_similar_books_default_limit_is_8_and_respects_requested_limit(
+    client, db_session
+):
+    fiction = make_category(db_session)
+    source = make_book(db_session, fiction, embedding=vector(1))
+    for i in range(9):
+        make_book(
+            db_session,
+            fiction,
+            title=f"Similar {i}",
+            embedding=vector(1, i + 1),
+        )
+    db_session.commit()
+
+    default_response = client.get(f"/books/{source.id}/similar")
+    one_result = client.get(f"/books/{source.id}/similar", params={"limit": 1})
+    max_response = client.get(f"/books/{source.id}/similar", params={"limit": 50})
+
+    assert default_response.status_code == 200
+    assert len(default_response.json()) == 8
+    assert one_result.status_code == 200
+    assert len(one_result.json()) == 1
+    assert max_response.status_code == 200
+    assert len(max_response.json()) == 9
+
+
+@pytest.mark.parametrize("limit", [0, 51])
+def test_similar_books_rejects_limit_outside_range(client, limit):
+    response = client.get("/books/1/similar", params={"limit": limit})
+
+    assert response.status_code == 422

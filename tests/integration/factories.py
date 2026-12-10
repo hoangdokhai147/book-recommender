@@ -5,12 +5,22 @@ visible in the test itself. Only the fields a test cares about need passing;
 the rest get valid defaults.
 """
 
+import math
 from itertools import count
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.models import Author, Book, BookAuthor, BookEmotions, Category
+from backend.ml.embedder import MODEL_NAME
+from backend.models import (
+    Author,
+    Book,
+    BookAuthor,
+    BookEmbedding,
+    BookEmotions,
+    Category,
+)
+from backend.models.books import EMBEDDING_DIM
 
 _isbn = count(1)
 
@@ -29,9 +39,14 @@ def make_book(
     title: str = "A Book",
     authors: list[str] = (),
     emotions: dict[str, float] | None = None,
+    embedding: list[float] | None = None,
+    embedding_model: str = MODEL_NAME,
     **fields,
 ) -> Book:
-    """Create a book; authors are reused by name and keep the given order."""
+    """Create a book; authors are reused by name and keep the given order.
+
+    `embedding` (384 floats, see `vector()`) is stored under `embedding_model`.
+    """
     n = next(_isbn)
     book = Book(
         isbn13=fields.pop("isbn13", f"{9780000000000 + n}"),
@@ -56,5 +71,21 @@ def make_book(
             BookEmotions(book_id=book.id, model_version="test", **emotions)
         )
 
+    if embedding is not None:
+        session.add(
+            BookEmbedding(book_id=book.id, model=embedding_model, embedding=embedding)
+        )
+
     session.flush()
     return book
+
+
+def vector(*weights: float, dim: int = EMBEDDING_DIM) -> list[float]:
+    """Unit vector with the given leading components, e.g. vector(1, 1) = (e0+e1)/√2.
+
+    Cosine between such vectors is known in advance, so tests can state the
+    exact expected ranking without a model.
+    """
+    values = list(weights) + [0.0] * (dim - len(weights))
+    norm = math.sqrt(sum(v * v for v in values))
+    return [v / norm for v in values]

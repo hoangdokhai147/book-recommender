@@ -15,9 +15,10 @@ import numpy as np
 from sqlalchemy import Engine, and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from backend.ml.embedder import MODEL_NAME
 from backend.models import Book, BookEmbedding
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+__all__ = ["MODEL_NAME", "build_embedding_text", "embed_books"]
 DEFAULT_BATCH_SIZE = 256
 
 

@@ -13,9 +13,10 @@ from sqlalchemy import create_engine, event, make_url, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_db
+from backend.api.dependency import get_db, get_embedder
 from backend.core.config import settings
 from backend.main import app
+from tests.doubles import FakeEmbedder
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://book:book@localhost:5432/book_recommender_test"
@@ -81,12 +82,21 @@ def db_session(migrated) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(migrated) -> Iterator[TestClient]:
+def embedder() -> FakeEmbedder:
+    """The embedder `client` serves; tests can set its `vector` before a request."""
+    return FakeEmbedder()
+
+
+@pytest.fixture
+def client(migrated, embedder) -> Iterator[TestClient]:
     """HTTP client on the test database, one fresh session per request.
 
     Like production: a request never sees objects loaded by the test or by an
     earlier request (identity map), so query counts and lazy loads are real.
     Test data must therefore be committed (`db_session.commit()`) to be visible.
+
+    The app's lifespan is not run (no `with TestClient(...)`), so the real model
+    is never loaded; `get_embedder` serves the fake `embedder` fixture instead.
 
     Server errors become 500 responses instead of being re-raised in the test,
     so the error handler itself can be tested.
@@ -97,8 +107,8 @@ def client(migrated) -> Iterator[TestClient]:
             yield session
 
     app.dependency_overrides[get_db] = fresh_session
-    with TestClient(app, raise_server_exceptions=False) as test_client:
-        yield test_client
+    app.dependency_overrides[get_embedder] = lambda: embedder
+    yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
 
 
