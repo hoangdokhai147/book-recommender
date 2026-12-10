@@ -11,3 +11,12 @@ class RecommendationItem(BaseModel):
     book: BookSummary
     similarity: float
     score: float
+
+
+class SimilarBookItem(BaseModel):
+    """A similar-book result with its cosine similarity."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    book: BookSummary
+    similarity: float

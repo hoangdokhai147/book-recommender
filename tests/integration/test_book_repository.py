@@ -2,8 +2,10 @@
 
 import pytest
 
+from backend.ml.embedder import MODEL_NAME
+from backend.models.books import BookEmbedding
 from backend.repositories import book as book_repo
-from tests.integration.factories import make_book, make_category
+from tests.integration.factories import make_book, make_category, vector
 
 pytestmark = pytest.mark.db
 
@@ -122,3 +124,37 @@ def test_get_book_returns_book_with_authors_and_emotions(db_session):
 
 def test_get_book_returns_none_when_missing(db_session):
     assert book_repo.get_book(db_session, 999999) is None
+
+
+def test_get_embedding_filters_by_model_in_one_query(db_session, count_queries):
+    fiction = make_category(db_session)
+    book = make_book(db_session, fiction, embedding=vector(1))
+    other_model = "other-model"
+    other_vector = vector(0, 1)
+    db_session.add(
+        BookEmbedding(book_id=book.id, model=other_model, embedding=other_vector)
+    )
+    book_id = book.id
+    db_session.commit()
+    db_session.expire_all()
+
+    with count_queries() as sql_primary:
+        primary_embedding = book_repo.get_embedding(
+            db_session, book_id, model=MODEL_NAME
+        )
+    with count_queries() as sql_other:
+        secondary_embedding = book_repo.get_embedding(
+            db_session, book_id, model=other_model
+        )
+
+    assert primary_embedding == pytest.approx(vector(1))
+    assert secondary_embedding == pytest.approx(other_vector)
+    assert len(sql_primary) == len(sql_other) == 1
+
+
+def test_get_embedding_returns_none_when_model_or_book_is_missing(db_session):
+    fiction = make_category(db_session)
+    book = make_book(db_session, fiction, embedding=vector(1))
+
+    assert book_repo.get_embedding(db_session, book.id, model="other-model") is None
+    assert book_repo.get_embedding(db_session, 999999, model=MODEL_NAME) is None

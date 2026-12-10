@@ -17,6 +17,11 @@ class Ranked(NamedTuple):
     score: float
 
 
+class SimilarBook(NamedTuple):
+    book: Book
+    similarity: float
+
+
 INITIAL_CANDIDATE_LIMIT = 50
 TONE_LAMBDA = 0.5
 
@@ -51,6 +56,22 @@ class RecommendationService:
         emotion_column = TONE_TO_COLUMN[tone] if tone is not None else None
         ranked = rerank(candidates, emotion_column, self.tone_lambda)
         return ranked[:limit]
+
+    def similar(self, book_id: int, *, limit: int = 8) -> list[SimilarBook] | None:
+        vector = book_repo.get_embedding(
+            self.session, book_id, model=self.embedder.model_name
+        )
+        if vector is None:
+            return None
+
+        rows = book_repo.nearest_books(
+            self.session,
+            vector,
+            model=self.embedder.model_name,
+            limit=limit,
+            exclude_id=book_id,
+        )
+        return [SimilarBook(book=row.Book, similarity=row.similarity) for row in rows]
 
 
 def _scale(value: float, low: float, high: float) -> float:

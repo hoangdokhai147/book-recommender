@@ -62,6 +62,16 @@ def get_book(session: Session, book_id: int) -> Book | None:
     )
 
 
+def get_embedding(session: Session, book_id: int, *, model: str) -> list[float] | None:
+    """Return one book's stored vector for the requested model, if present."""
+    return session.scalar(
+        select(BookEmbedding.embedding).where(
+            BookEmbedding.book_id == book_id,
+            BookEmbedding.model == model,
+        )
+    )
+
+
 def nearest_books(
     session: Session,
     vector: Sequence[float],

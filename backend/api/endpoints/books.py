@@ -1,12 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_db
+from backend.api.dependency import get_db, get_embedder
 from backend.api.params import MAX_PG_INT, DbId
+from backend.ml.embedder import Embedder
 from backend.repositories import book as book_repo
 from backend.schemas.book import BookDetail, BookListResponse
+from backend.schemas.recommendation import SimilarBookItem
+from backend.services.recommendation import RecommendationService
 
 router = APIRouter()
+MAX_SIMILAR_LIMIT = 50
 
 
 @router.get("", response_model=BookListResponse)
@@ -36,3 +40,20 @@ def get_book(
             status_code=status.HTTP_404_NOT_FOUND, detail="Book not found"
         )
     return book
+
+
+@router.get("/{book_id}/similar", response_model=list[SimilarBookItem])
+def get_similar_books(
+    book_id: DbId,
+    limit: int = Query(default=8, ge=1, le=MAX_SIMILAR_LIMIT),
+    db: Session = Depends(get_db),
+    embedder: Embedder = Depends(get_embedder),
+):
+    """Return the closest catalog books to this book's stored embedding."""
+    books = RecommendationService(db, embedder).similar(book_id, limit=limit)
+    if books is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Book or embedding not found",
+        )
+    return books
