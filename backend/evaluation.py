@@ -1,7 +1,7 @@
 """Offline evaluation of recommendation quality (roadmap task 0.3).
 
-The evaluation only depends on a ``Recommend`` function, so the same queries,
-judgments and metrics can later be pointed at the FastAPI service (Phase 3).
+The evaluation only depends on a ``Recommend`` function: scripts/evaluate.py
+points it at RecommendationService. Used offline, never by the API.
 """
 
 import csv
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.recommender import TONE_TO_COLUMN
+from backend.core.tones import TONE_TO_COLUMN
 
 # (query, category, tone, k) -> isbn13 list, best first
 Recommend = Callable[[str, str | None, str | None, int], list[int]]

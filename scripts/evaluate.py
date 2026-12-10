@@ -1,11 +1,11 @@
 """Measure recommendation quality on the hand-labelled query set.
 
+Runs RecommendationService on the dev database (after make bootstrap).
+
 Usage (from the repo root):
     uv run python scripts/evaluate.py                # report metrics
     uv run python scripts/evaluate.py --save FILE    # also write results as JSON
-    uv run python scripts/evaluate.py --engine service --lam 0.5
-        # RecommendationService on the dev database (pgvector) instead of the
-        # Chroma prototype; --lam sets the tone weight
+    uv run python scripts/evaluate.py --lam 0.7      # try another tone weight
 
 If some returned books have no label yet, they are appended to
 data/eval/judgments.csv with an empty 'relevant' cell and the script stops.
@@ -18,38 +18,24 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from src import data_loader, evaluation  # noqa: E402
+from backend import evaluation
+from backend.core.tones import Tone
+from backend.db.session import engine
+from backend.ml.embedder import SentenceTransformerEmbedder
+from backend.models.category import Category
+from backend.pipeline.seed import DEFAULT_CSV_PATH
+from backend.services.recommendation import TONE_LAMBDA, RecommendationService
 
 EVAL_DIR = Path(__file__).resolve().parents[1] / "data" / "eval"
 
 
-def prototype_recommender(catalog) -> evaluation.Recommend:
-    from src import my_chroma
-    from src.recommender import BookRecommender
-
-    recommender = BookRecommender(my_chroma.load_db(), catalog)
-
-    def recommend(query, category, tone, k):
-        recs = recommender.retrieve_recommendations(
-            query, category, tone, final_top_k=k
-        )
-        return recs["isbn13"].tolist()
-
-    return recommend
-
-
 def service_recommender(tone_lambda: float) -> evaluation.Recommend:
-    from sqlalchemy import select
-    from sqlalchemy.orm import Session
-
-    from backend.core.tones import Tone
-    from backend.db.session import engine
-    from backend.ml.embedder import SentenceTransformerEmbedder
-    from backend.models.category import Category
-    from backend.services.recommendation import RecommendationService
-
     session = Session(engine)
     category_ids = dict(session.execute(select(Category.name, Category.id)).all())
     service = RecommendationService(
@@ -72,28 +58,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--save", type=Path, help="write summary + per-query JSON")
     parser.add_argument(
-        "--engine", choices=["prototype", "service"], default="prototype"
-    )
-    parser.add_argument(
-        "--lam", type=float, help="tone weight for --engine service (default: API's)"
+        "--lam", type=float, default=TONE_LAMBDA, help="tone weight (default: API's)"
     )
     args = parser.parse_args()
-    if args.lam is not None and args.engine != "service":
-        parser.error("--lam needs --engine service")
 
     queries = evaluation.load_queries(EVAL_DIR / "queries.csv")
     judgments_path = EVAL_DIR / "judgments.csv"
     judgments = evaluation.load_judgments(judgments_path)
 
     # Titles, snippets and emotion scores come from the CSV, which seeded the DB.
-    catalog = data_loader.load_books_data()
-    if args.engine == "service":
-        from backend.services.recommendation import TONE_LAMBDA
-
-        tone_lambda = TONE_LAMBDA if args.lam is None else args.lam
-        recommend = service_recommender(tone_lambda)
-    else:
-        recommend = prototype_recommender(catalog)
+    catalog = pd.read_csv(DEFAULT_CSV_PATH)
+    recommend = service_recommender(args.lam)
 
     results = evaluation.run_queries(queries, recommend)
     judgments, missing = evaluation.add_unjudged(results, judgments, catalog)
@@ -115,8 +90,8 @@ def main() -> int:
         report = {
             "date": date.today().isoformat(),
             "git_commit": commit,
-            "engine": args.engine,
-            "tone_lambda": tone_lambda if args.engine == "service" else None,
+            "engine": "service",
+            "tone_lambda": args.lam,
             "n_queries": len(per_query),
             # to_json turns NaN (no tone queries) into null, which is valid JSON
             "summary": json.loads(summary.to_json()),

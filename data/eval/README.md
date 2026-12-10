@@ -10,6 +10,7 @@ Hand-labelled queries used to measure recommendation quality
 | `queries.csv`   | human                                      | `id, query, category, tone, note`. Empty `category` / `tone` = no filter. |
 | `judgments.csv` | script adds rows, human fills `relevant` | `query_id, isbn13, relevant, title, snippet`. `relevant` is `1` or `0`. |
 | `baseline.json` | script (`--save`)                        | Metrics of the version used as reference.                                       |
+| `after_*.json`  | script (`--save`)                        | Later runs. `baseline`, `after_p1`, `after_p3p2`: Chroma prototype (reproduce from the git tag `prototype-final`). `after_phase3`: RecommendationService, λ = 0.5. |
 
 ## Workflow
 

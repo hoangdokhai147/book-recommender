@@ -8,8 +8,8 @@ import math
 import pandas as pd
 import pytest
 
-from src import evaluation
-from src.evaluation import (
+from backend import evaluation
+from backend.evaluation import (
     fill_rate,
     precision_at_k,
     reciprocal_rank,

@@ -8,10 +8,10 @@ artifacts that drifted apart.
 import pandas as pd
 import pytest
 
+from backend.core.tones import TONE_TO_COLUMN
 from backend.pipeline.embed import build_embedding_text
-from src import config
-from src.recommender import TONE_TO_COLUMN, BookRecommender
-from tests.doubles import EMOTION_COLUMNS, FakeVectorStore
+from backend.pipeline.seed import DEFAULT_CSV_PATH
+from tests.doubles import EMOTION_COLUMNS
 
 KNOWN_CATEGORIES = {
     "Fiction",
@@ -20,7 +20,7 @@ KNOWN_CATEGORIES = {
     "Children's Nonfiction",
 }
 
-# Columns the recommender and the Gradio app read from the catalog.
+# Columns the seed, the embedding pipeline and the eval read from the catalog.
 REQUIRED_COLUMNS = {
     "isbn13",
     "title",
@@ -28,18 +28,14 @@ REQUIRED_COLUMNS = {
     "description",
     "thumbnail",
     "simple_categories",
+    "tagged_description",
     *EMOTION_COLUMNS,
 }
 
 
 @pytest.fixture(scope="module")
 def catalog() -> pd.DataFrame:
-    return pd.read_csv(config.BOOKS_FILE)
-
-
-def parse_isbn(line: str) -> int:
-    """Same parsing rule the recommender applies to vector store documents."""
-    return int(line.strip().strip('"').split()[0])
+    return pd.read_csv(DEFAULT_CSV_PATH)
 
 
 def test_catalog_has_all_columns_the_code_reads(catalog):
@@ -57,26 +53,9 @@ def test_isbn13_is_unique(catalog):
     assert catalog["isbn13"].is_unique
 
 
-def test_tagged_descriptions_match_catalog(catalog):
-    with open(config.TAGGED_DESC_FILE, encoding="utf-8") as f:
-        lines = [line for line in f if line.strip()]
-
-    assert len(lines) == len(catalog)
-    assert {parse_isbn(line) for line in lines} == set(catalog["isbn13"])
-
-
-@pytest.mark.parametrize(("tone", "column"), TONE_TO_COLUMN.items())
-def test_each_ui_tone_sorts_by_its_emotion_column(catalog, tone, column):
-    # Uses the mapping the code really uses: a typo like 'happy' (P2) fails here.
-    sample = catalog.head(20)
-    store = FakeVectorStore([f"{isbn} description" for isbn in sample["isbn13"]])
-
-    result = BookRecommender(store, catalog).retrieve_recommendations(
-        "q", tone=tone, final_top_k=20
-    )
-
-    assert column in catalog.columns
-    assert result[column].is_monotonic_decreasing
+def test_every_tone_maps_to_an_emotion_column(catalog):
+    # A typo like 'happy' instead of 'joy' (P2) fails here.
+    assert set(TONE_TO_COLUMN.values()) <= set(catalog.columns)
 
 
 def test_embedding_text_rebuilt_from_db_columns_matches_csv(catalog):

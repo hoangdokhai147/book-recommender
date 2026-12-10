@@ -1,6 +1,6 @@
 # Semantic Book Recommender
 
-A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is moving from a local prototype (`Gradio` + `ChromaDB`) to a web app built on `FastAPI` and PostgreSQL with `pgvector`.
+A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
 ## Features
 
@@ -13,8 +13,7 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
     - 😠 Angry
 - **Category filter**: Fiction, Nonfiction, Children's Fiction or Children's Nonfiction, applied inside the vector search so a small category still returns a full page.
 - **Similar books**: Books closest in meaning to one you already know.
-- **Interactive UI**: Clean, glassmorphism-styled dashboard built with Gradio.
-- **Local & Privacy First**: Runs entirely locally using HuggingFace embeddings and ChromaDB.
+- **Runs locally**: one `make bootstrap`, no external API; embeddings are computed by an open model.
 
 ## Architecture
 
@@ -23,7 +22,6 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 - **sentence-transformers**: the `all-MiniLM-L6-v2` model for text embeddings.
 - **FastAPI**: the read-only backend API (routers → services → repositories → models). The embedding model is loaded once at startup.
 - **Recommendation**: embed the query → exact cosine search over the 50 nearest books in pgvector (category filter in SQL) → re-rank by `0.5 · similarity + 0.5 · tone score`, both min-max normalized.
-- **Prototype**: Gradio UI + ChromaDB via LangChain, kept for comparison until it is removed.
 
 ## Prerequisites
 
@@ -75,28 +73,21 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
     Errors use FastAPI's `{"detail": ...}` shape: `404` for an unknown book, `422` for invalid parameters, `500` without internal details.
 
     The API loads `all-MiniLM-L6-v2` at startup (about 8 s, about 500 MB of RAM). Set `EMBEDDER_DEVICE=cpu` to force the CPU, as on a server; by default the library picks one (MPS on a Mac).
-- **Gradio prototype** (Chroma, being replaced by the API):
-    ```bash
-    uv run python scripts/build_vector_db.py   # once: builds data/chroma_db_data/
-    uv run python app.py                       # http://127.0.0.1:7860
-    ```
 
 ## Development
 
 ```bash
 make test    # pytest; needs the database (tests use book_recommender_test only)
 make lint    # ruff
-uv run pytest -m slow                      # also run the slow tests (real model, Chroma)
-uv run python scripts/evaluate.py          # offline quality metrics (data/eval/), Chroma prototype
-uv run python scripts/evaluate.py --engine service  # same metrics through the API's RecommendationService
-uv run python scripts/check_embedding_parity.py  # compare pgvector with Chroma
+uv run pytest -m slow                      # also run the slow tests (real model, full catalog)
+uv run python scripts/evaluate.py          # offline quality metrics (data/eval/) via RecommendationService
 uv add <package>                 # add a runtime dependency
 uv add --group <group> <package> # add to a dependency group
 ```
 
 Dependency groups (see `pyproject.toml`):
-- default (`uv sync`): core runtime + `dev` (pytest, ruff) + `pipeline` (sentence-transformers, torch: offline jobs) + `prototype` (Gradio, Chroma, LangChain)
-- notebooks: `uv sync --group notebooks` (transformers, plotting, Jupyter kernel)
+- default (`uv sync`): core runtime + `dev` (pytest, ruff) + `pipeline` (sentence-transformers, torch)
+- notebooks: `uv sync --group notebooks` (transformers, plotting, Jupyter kernel; LangChain + Chroma for `vector-search.ipynb`)
 
 ## Project Structure
 
@@ -115,13 +106,12 @@ book_recommender/
 │   ├── core/               # Settings from env / .env; tones and their emotion columns
 │   ├── db/                 # Engine, session, declarative base
 │   ├── models/             # SQLAlchemy models: books, authors, categories, emotions, embeddings
-│   └── pipeline/           # Offline jobs: seed (CSV -> Postgres), embed (-> pgvector)
-├── app.py                  # Gradio prototype
-├── src/                    # Prototype recommender (Chroma) + evaluation helpers
-├── scripts/                # build_vector_db, evaluate, check_embedding_parity
+│   ├── pipeline/           # Offline jobs: seed (CSV -> Postgres), embed (-> pgvector)
+│   └── evaluation.py       # Offline quality metrics (used by scripts/evaluate.py)
+├── scripts/evaluate.py     # Eval CLI on the hand-labelled queries
+├── notebooks/              # Research: data cleaning, categories, emotions, first vector search
 ├── tests/                  # unit/ (no DB) and integration/ (Postgres)
 └── data/
     ├── processed/          # Cleaned CSV (source of truth for seed)
-    ├── eval/               # Hand-labelled queries and judgments
-    └── chroma_db_data/     # Prototype vector store (generated, not committed)
+    └── eval/               # Hand-labelled queries and judgments
 ```
