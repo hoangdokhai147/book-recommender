@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Load the model once per process, not per request (it takes seconds).
     started = time.perf_counter()
     app.state.embedder = FastEmbedEmbedder()
-    load_time_ms = (time.perf_counter() - started) * 1000
+    load_time_ms = round((time.perf_counter() - started) * 1000, 2)
     logger.info(
         "Embedder loaded",
         extra={

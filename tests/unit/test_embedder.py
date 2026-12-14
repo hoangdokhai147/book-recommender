@@ -28,6 +28,12 @@ def test_pipeline_and_api_share_one_model_name():
     assert pipeline_embed.MODEL_NAME == MODEL_NAME
 
 
+def test_dockerfile_preloads_the_application_model():
+    dockerfile = (Path(__file__).parents[2] / "Dockerfile").read_text()
+
+    assert MODEL_NAME in dockerfile
+
+
 def test_startup_loads_the_embedder_once_and_serves_it(monkeypatch):
     created = []
 
