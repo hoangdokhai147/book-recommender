@@ -137,13 +137,11 @@ def _snapshot(conn) -> dict[str, list[tuple]]:
     categories = conn.execute(
         select(Category.id, Category.name).order_by(Category.name)
     ).all()
-    authors = conn.execute(
-        select(Author.id, Author.name).order_by(Author.name)
-    ).all()
+    authors = conn.execute(select(Author.id, Author.name).order_by(Author.name)).all()
     links = conn.execute(
-        select(
-            BookAuthor.book_id, BookAuthor.author_id, BookAuthor.position
-        ).order_by(BookAuthor.book_id, BookAuthor.position)
+        select(BookAuthor.book_id, BookAuthor.author_id, BookAuthor.position).order_by(
+            BookAuthor.book_id, BookAuthor.position
+        )
     ).all()
     emotions = conn.execute(
         select(
@@ -288,5 +286,6 @@ def test_seed_real_catalog(migrated):
     with migrated.connect() as conn:
         assert _table_count(conn, Book) == 5197
         assert _table_count(conn, Category) == 4
-        assert _table_count(conn, Author) == 3569  # 3,571 raw names; 2 differ only by whitespace
+        # 3,571 raw names; 2 differ only by whitespace
+        assert _table_count(conn, Author) == 3569
         assert _table_count(conn, BookEmotions) == 5197

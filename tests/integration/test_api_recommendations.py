@@ -75,9 +75,7 @@ def test_recommendations_strip_query_rerank_and_return_book_fields(
         closest.id,
         orthogonal.id,
     ]
-    assert [item["similarity"] for item in items] == pytest.approx(
-        [2**-0.5, 1.0, 0.0]
-    )
+    assert [item["similarity"] for item in items] == pytest.approx([2**-0.5, 1.0, 0.0])
     assert [item["score"] for item in items] == pytest.approx(
         [(1 + 2**-0.5) / 2, 0.5, 0.25]
     )
