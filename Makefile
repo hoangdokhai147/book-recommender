@@ -4,7 +4,7 @@
 # Single steps do only their own work (some start the DB first); bootstrap gives the order.
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap sync db migrate seed embed test lint api
+.PHONY: help bootstrap sync db migrate seed embed test lint format api
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -30,8 +30,11 @@ embed: ## Embed books that have no vector yet (first run downloads the model)
 test: db ## Run the test suite (needs the database)
 	uv run pytest
 
-lint: ## Lint with ruff
-	uv run ruff check .
+lint: ## Lint and check formatting (what CI runs)
+	uv run ruff check . && uv run ruff format --check .
+
+format: ## Auto-fix lint and format
+	uv run ruff check --fix . && uv run ruff format .
 
 api: db ## Run the FastAPI dev server
 	uv run uvicorn backend.main:app --reload

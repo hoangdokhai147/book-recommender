@@ -78,7 +78,8 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 
 ```bash
 make test    # pytest; needs the database (tests use book_recommender_test only)
-make lint    # ruff
+make lint    # ruff check + format check (what CI runs)
+make format  # auto-fix lint and formatting
 uv run pytest -m slow                      # also run the slow tests (real model, full catalog)
 uv run python scripts/evaluate.py          # offline quality metrics (data/eval/) via RecommendationService
 uv add <package>                 # add a runtime dependency
