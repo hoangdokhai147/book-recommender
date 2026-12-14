@@ -5,6 +5,7 @@ other way would be compared against vectors from a different space (DEC-19).
 """
 
 import json
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,19 @@ def test_startup_loads_the_embedder_once_and_serves_it(monkeypatch):
 
     assert len(created) == 1
     assert served is created[0]
+
+
+def test_startup_logs_model_name_and_load_duration(monkeypatch, caplog):
+    monkeypatch.setattr(backend.main, "FastEmbedEmbedder", lambda: FakeEmbedder())
+    caplog.set_level(logging.INFO, logger="backend.main")
+
+    with TestClient(backend.main.app):
+        pass
+
+    records = [record for record in caplog.records if record.name == "backend.main"]
+    assert len(records) == 1
+    assert records[0].model == FakeEmbedder.model_name
+    assert records[0].load_time_ms >= 0
 
 
 class _NotUnitTextEmbedding:

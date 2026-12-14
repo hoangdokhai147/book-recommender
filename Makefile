@@ -37,4 +37,4 @@ format: ## Auto-fix lint and format
 	uv run ruff check --fix . && uv run ruff format .
 
 api: db ## Run the FastAPI dev server
-	uv run uvicorn backend.main:app --reload
+	uv run uvicorn backend.main:app --reload --no-access-log --log-level warning
