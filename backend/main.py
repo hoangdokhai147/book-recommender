@@ -50,11 +50,15 @@ app.include_router(
 
 
 @cache
-def route_paths() -> dict[int, str]:
-    return {
-        id(context.original_route): context.path
-        for context in iter_route_contexts(app.routes)
-    }
+def route_paths() -> tuple[dict[int, str], dict[int, str]]:
+    contexts = tuple(iter_route_contexts(app.routes))
+    paths_by_route = {id(context.original_route): context.path for context in contexts}
+    paths_by_endpoint: dict[int, str] = {}
+    for context in contexts:
+        endpoint = getattr(context.original_route, "endpoint", None)
+        if endpoint is not None:
+            paths_by_endpoint[id(endpoint)] = context.path
+    return paths_by_route, paths_by_endpoint
 
 
 @app.middleware("http")
@@ -70,7 +74,13 @@ async def log_request(request: Request, call_next):
         return response
     finally:
         route = request.scope.get("route")
-        route_path = route_paths().get(id(route), "unmatched")
+        paths_by_route, paths_by_endpoint = route_paths()
+        if route is not None:
+            route_path = paths_by_route.get(id(route), route.path)
+        else:
+            route_path = paths_by_endpoint.get(
+                id(request.scope.get("endpoint")), "unmatched"
+            )
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
         request_logger.info(
             "request completed",

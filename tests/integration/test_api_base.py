@@ -3,12 +3,13 @@
 import logging
 
 import pytest
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_db
 from backend.core.logging import JsonFormatter
-from backend.main import app
+from backend.main import app, route_paths
 
 pytestmark = pytest.mark.db
 
@@ -143,3 +144,29 @@ def test_root_redirects_to_docs_and_logs_its_route(client, caplog):
     assert response.headers["location"] == "/docs"
     assert len(records) == 1
     assert records[0].route == "/"
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_documentation_routes_are_logged(client, caplog, path):
+    caplog.set_level(logging.INFO, logger="backend.request")
+
+    response = client.get(path)
+
+    records = _request_records(caplog)
+    assert response.status_code == 200
+    assert len(records) == 1
+    assert records[0].route == path
+
+
+def test_mount_does_not_break_request_logging(client, tmp_path):
+    route_paths.cache_clear()
+    app.mount("/__test_static", StaticFiles(directory=tmp_path))
+    mounted_route = app.routes[-1]
+
+    try:
+        response = client.get("/docs")
+    finally:
+        app.router.routes.remove(mounted_route)
+        route_paths.cache_clear()
+
+    assert response.status_code == 200
