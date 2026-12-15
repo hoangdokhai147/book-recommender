@@ -1,0 +1,88 @@
+# Lint, test and build the image on every PR and on pushes to main.
+# The slow tests (real model, full catalog) stay local: uv run pytest -m slow
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The workflow only reads the repo.
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.11.8"
+          enable-cache: true
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - run: uv sync --locked
+      # Same command as locally, so CI and laptops cannot drift apart.
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      # Service containers start before checkout, so the init script in
+      # docker/postgres/init cannot be mounted: Postgres creates the test DB
+      # itself. Migrations create the vector extension.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: book
+          POSTGRES_PASSWORD: book
+          POSTGRES_DB: book_recommender_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U book -d book_recommender_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://book:book@localhost:5432/book_recommender_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.11.8"
+          enable-cache: true
+      - run: uv sync --locked
+      # Not `make test`: that target starts the compose database first.
+      - run: uv run pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Build only: Render builds its own image from the repo.
+      - run: docker build -t book-recommender:ci .
+      # Smoke test: the app imports and the baked model loads with no network
+      # on a read-only filesystem, as the unprivileged user.
+      - name: Smoke test the image
+        run: >-
+          docker run --rm --network none --read-only --tmpfs /tmp
+          --entrypoint python book-recommender:ci -c
+          "import backend.main;
+          from backend.ml.embedder import FastEmbedEmbedder;
+          assert len(FastEmbedEmbedder().embed('ok')) == 384;
+          print('image ok')"

@@ -1,5 +1,7 @@
 # Semantic Book Recommender
 
+[![CI](https://github.com/Do-Khai/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/Do-Khai/book-recommender/actions/workflows/ci.yml)
+
 A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
 ## Features
@@ -80,6 +82,11 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 make test    # pytest; needs the database (tests use book_recommender_test only)
 make lint    # ruff check + format check (what CI runs)
 make format  # auto-fix lint and formatting
+```
+
+CI (`.github/workflows/ci.yml`) runs `make lint`, the test suite against a pgvector service, and a Docker build with a smoke test on every pull request and push to `main`. The slow tests stay local.
+
+```bash
 uv run pytest -m slow                      # also run the slow tests (real model, full catalog)
 uv run python scripts/evaluate.py          # offline quality metrics (data/eval/) via RecommendationService
 uv add <package>                 # add a runtime dependency
