@@ -1,6 +1,6 @@
 # Semantic Book Recommender
 
-[![CI](https://github.com/Do-Khai/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/Do-Khai/book-recommender/actions/workflows/ci.yml)
+[![CI](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml)
 
 A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
