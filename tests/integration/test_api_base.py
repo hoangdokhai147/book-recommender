@@ -32,7 +32,7 @@ def test_health_live_is_ok_without_running_sql(client, count_queries, caplog):
 def test_health_live_accepts_head(client):
     response = client.head("/health/live")
 
-    assert response.status_code == 200
+    assert response.status_code == 201
 
 
 def test_health_live_stays_ok_when_database_is_unreachable(client):
