@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml)
 
+**Live demo:** https://book-recommender-wy1i.onrender.com/docs — on a free tier, so the first request after an idle period takes a few seconds to warm up.
+
 A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
 ## Features
@@ -34,7 +36,7 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 ## Quick start
 
 ```bash
-git clone https://github.com/Do-Khai/book-recommender.git
+git clone https://github.com/hoangdokhai147/book-recommender.git
 cd book-recommender
 make bootstrap
 ```
@@ -96,6 +98,27 @@ uv add --group <group> <package> # add to a dependency group
 Dependency groups (see `pyproject.toml`):
 - default (`uv sync`): core runtime (includes fastembed) + `dev` (pytest, ruff)
 - notebooks: `uv sync --group notebooks` (torch, transformers, sentence-transformers, plotting, Jupyter kernel; LangChain + Chroma for `vector-search.ipynb`)
+
+## Deployment
+
+The live demo runs on free tiers in the Singapore region:
+
+- **[Render](https://render.com)** builds the `Dockerfile` and runs the API as a web service (0.1 CPU, 512 MB). The image bakes in the ONNX model, so a cold start needs no network. On startup the container runs `alembic upgrade head`, then `uvicorn`.
+- **[Neon](https://neon.com)** hosts Postgres + pgvector. Compute is pinned to 0.25 CU and scales to zero after 5 minutes idle.
+
+The catalog is seeded and embedded once from a laptop against the Neon database; the app itself is read-only.
+
+Two health endpoints keep the free tiers honest. `/health` is a readiness check that runs `SELECT 1`. `/health/live` is a liveness check that touches nothing, so an uptime pinger can keep the web service awake without ever waking the database — which lets the database sleep and stay inside Neon's monthly compute quota.
+
+Measured from Vietnam (client-side, so network to Singapore is included):
+
+| Endpoint | p50 | p95 |
+|---|---|---|
+| `/recommendations` (embeds the query) | ~1.1 s | ~1.5 s |
+| `/books`, `/books/{id}/similar` (no embedding) | ~250–290 ms | ~450–780 ms |
+| Cold start (first request after the database sleeps) | ~3 s | — |
+
+On 0.1 CPU the query embedding is the bottleneck (~1 s); the database and re-ranking are a small fraction. Concurrent `/recommendations` requests queue on the single shared CPU, so under load latency grows roughly linearly. This is a demo sizing for ~100 users, not a throughput target; the fix when needed is a larger instance, not a code change.
 
 ## Project Structure
 
