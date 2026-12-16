@@ -67,9 +67,7 @@ def make_book(
         session.add(BookAuthor(book_id=book.id, author_id=author.id, position=position))
 
     if emotions is not None:
-        session.add(
-            BookEmotions(book_id=book.id, model_version="test", **emotions)
-        )
+        session.add(BookEmotions(book_id=book.id, model_version="test", **emotions))
 
     if embedding is not None:
         session.add(

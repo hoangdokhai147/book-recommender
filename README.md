@@ -1,5 +1,9 @@
 # Semantic Book Recommender
 
+[![CI](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml)
+
+**Live demo:** https://book-recommender-wy1i.onrender.com/docs — on a free tier, so the first request after an idle period takes a few seconds to warm up.
+
 A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
 ## Features
@@ -19,7 +23,7 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 
 - **PostgreSQL + pgvector**: one database for the catalog (books, authors, categories, emotion scores) and the 384-dim embeddings.
 - **SQLAlchemy 2.0 + Alembic**: typed models and versioned migrations.
-- **sentence-transformers**: the `all-MiniLM-L6-v2` model for text embeddings.
+- **fastembed (ONNX Runtime)**: the `all-MiniLM-L6-v2` model for text embeddings, without PyTorch. The same embedder serves queries (API) and books (pipeline).
 - **FastAPI**: the read-only backend API (routers → services → repositories → models). The embedding model is loaded once at startup.
 - **Recommendation**: embed the query → exact cosine search over the 50 nearest books in pgvector (category filter in SQL) → re-rank by `0.5 · similarity + 0.5 · tone score`, both min-max normalized.
 
@@ -32,7 +36,7 @@ A Semantic Book Recommender System that uses advanced Natural Language Processin
 ## Quick start
 
 ```bash
-git clone https://github.com/Do-Khai/book-recommender.git
+git clone https://github.com/hoangdokhai147/book-recommender.git
 cd book-recommender
 make bootstrap
 ```
@@ -45,10 +49,10 @@ make bootstrap
 | `db` | `docker compose up -d --wait` | Starts Postgres 17 + pgvector; also creates `book_recommender_test` |
 | `migrate` | `alembic upgrade head` | Creates the schema |
 | `seed` | `python -m backend.pipeline.seed` | Loads 5,197 books, 3,569 authors, 4 categories and emotion scores from `data/processed/books_with_emotions.csv` |
-| `embed` | `python -m backend.pipeline.embed` | Embeds every book with `all-MiniLM-L6-v2` into pgvector |
+| `embed` | `python -m backend.pipeline.embed` | Embeds every book with `all-MiniLM-L6-v2` (ONNX) into pgvector, about 2 minutes on CPU |
 
-About 40 s on an Apple M-series laptop, plus a one-time model download (~90 MB) on the first run.
-Every step is idempotent: running `make bootstrap` again changes nothing and takes about 12 s.
+About 2–3 minutes on an Apple M-series laptop, plus a one-time model download (~90 MB) on the first run.
+Every step is idempotent: running `make bootstrap` again changes nothing and takes a few seconds.
 Run `make` to list all targets.
 
 Configuration is optional: the defaults match `compose.yaml`. To change them (for example the port), copy `.env.example` to `.env`.
@@ -72,13 +76,19 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 
     Errors use FastAPI's `{"detail": ...}` shape: `404` for an unknown book, `422` for invalid parameters, `500` without internal details.
 
-    The API loads `all-MiniLM-L6-v2` at startup (about 8 s, about 500 MB of RAM). Set `EMBEDDER_DEVICE=cpu` to force the CPU, as on a server; by default the library picks one (MPS on a Mac).
+    The API loads `all-MiniLM-L6-v2` at startup (about 1 s once downloaded; the process uses about 300 MB of RAM). The model files are cached in `FASTEMBED_CACHE_PATH` (default: a temporary directory).
 
 ## Development
 
 ```bash
 make test    # pytest; needs the database (tests use book_recommender_test only)
-make lint    # ruff
+make lint    # ruff check + format check (what CI runs)
+make format  # auto-fix lint and formatting
+```
+
+CI (`.github/workflows/ci.yml`) runs `make lint`, the test suite against a pgvector service, and a Docker build with a smoke test on every pull request and push to `main`. The slow tests stay local.
+
+```bash
 uv run pytest -m slow                      # also run the slow tests (real model, full catalog)
 uv run python scripts/evaluate.py          # offline quality metrics (data/eval/) via RecommendationService
 uv add <package>                 # add a runtime dependency
@@ -86,8 +96,29 @@ uv add --group <group> <package> # add to a dependency group
 ```
 
 Dependency groups (see `pyproject.toml`):
-- default (`uv sync`): core runtime + `dev` (pytest, ruff) + `pipeline` (sentence-transformers, torch)
-- notebooks: `uv sync --group notebooks` (transformers, plotting, Jupyter kernel; LangChain + Chroma for `vector-search.ipynb`)
+- default (`uv sync`): core runtime (includes fastembed) + `dev` (pytest, ruff)
+- notebooks: `uv sync --group notebooks` (torch, transformers, sentence-transformers, plotting, Jupyter kernel; LangChain + Chroma for `vector-search.ipynb`)
+
+## Deployment
+
+The live demo runs on free tiers in the Singapore region:
+
+- **[Render](https://render.com)** builds the `Dockerfile` and runs the API as a web service (0.1 CPU, 512 MB). The image bakes in the ONNX model, so a cold start needs no network. On startup the container runs `alembic upgrade head`, then `uvicorn`.
+- **[Neon](https://neon.com)** hosts Postgres + pgvector. Compute is pinned to 0.25 CU and scales to zero after 5 minutes idle.
+
+The catalog is seeded and embedded once from a laptop against the Neon database; the app itself is read-only.
+
+Two health endpoints keep the free tiers honest. `/health` is a readiness check that runs `SELECT 1`. `/health/live` is a liveness check that touches nothing, so an uptime pinger can keep the web service awake without ever waking the database — which lets the database sleep and stay inside Neon's monthly compute quota.
+
+Measured from Vietnam (client-side, so network to Singapore is included):
+
+| Endpoint | p50 | p95 |
+|---|---|---|
+| `/recommendations` (embeds the query) | ~1.1 s | ~1.5 s |
+| `/books`, `/books/{id}/similar` (no embedding) | ~250–290 ms | ~450–780 ms |
+| Cold start (first request after the database sleeps) | ~3 s | — |
+
+On 0.1 CPU the query embedding is the bottleneck (~1 s); the database and re-ranking are a small fraction. Concurrent `/recommendations` requests queue on the single shared CPU, so under load latency grows roughly linearly. This is a demo sizing for ~100 users, not a throughput target; the fix when needed is a larger instance, not a code change.
 
 ## Project Structure
 

@@ -1,18 +1,36 @@
+import logging
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from functools import cache
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.routing import iter_route_contexts
 
 from backend.api.endpoints import books, categories, health, recommendations
 from backend.core.config import settings
-from backend.ml.embedder import SentenceTransformerEmbedder
+from backend.core.logging import configure_logging
+from backend.ml.embedder import FastEmbedEmbedder
+
+logger = logging.getLogger(__name__)
+request_logger = logging.getLogger("backend.request")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    configure_logging(settings.LOG_LEVEL)
     # Load the model once per process, not per request (it takes seconds).
-    app.state.embedder = SentenceTransformerEmbedder(device=settings.EMBEDDER_DEVICE)
+    started = time.perf_counter()
+    app.state.embedder = FastEmbedEmbedder()
+    load_time_ms = round((time.perf_counter() - started) * 1000, 2)
+    logger.info(
+        "Embedder loaded",
+        extra={
+            "model": app.state.embedder.model_name,
+            "load_time_ms": load_time_ms,
+        },
+    )
     yield
 
 
@@ -31,11 +49,54 @@ app.include_router(
 )
 
 
+@cache
+def route_paths() -> tuple[dict[int, str], dict[int, str]]:
+    contexts = tuple(iter_route_contexts(app.routes))
+    paths_by_route = {id(context.original_route): context.path for context in contexts}
+    paths_by_endpoint: dict[int, str] = {}
+    for context in contexts:
+        endpoint = getattr(context.original_route, "endpoint", None)
+        if endpoint is not None:
+            paths_by_endpoint[id(endpoint)] = context.path
+    return paths_by_route, paths_by_endpoint
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    if request.url.path == "/health/live":
+        return await call_next(request)
+
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        paths_by_route, paths_by_endpoint = route_paths()
+        if route is not None:
+            route_path = paths_by_route.get(id(route), route.path)
+        else:
+            route_path = paths_by_endpoint.get(
+                id(request.scope.get("endpoint")), "unmatched"
+            )
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        request_logger.info(
+            "request completed",
+            extra={
+                "method": request.method,
+                "route": route_path,
+                "status": status_code,
+                "duration_ms": duration_ms,
+            },
+        )
+
+
 @app.exception_handler(Exception)
 def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     # Same {"detail": ...} shape as FastAPI's 404/422, and no internals leaked.
-    # No logging here: Starlette re-raises after sending this response, and the
-    # server (uvicorn) logs the traceback once.
+    # Starlette re-raises after sending this response; Uvicorn logs the traceback once.
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 

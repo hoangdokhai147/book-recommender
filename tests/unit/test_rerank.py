@@ -85,9 +85,7 @@ def test_rerank_normalizes_narrow_similarity_and_wide_emotion_ranges():
     result = rerank(candidates, tone="joy", lam=0.5)
 
     assert _titles(result) == ["A", "B", "C"]
-    assert [item.score for item in result] == pytest.approx(
-        [1.0, 0.25, 1 / 9]
-    )
+    assert [item.score for item in result] == pytest.approx([1.0, 0.25, 1 / 9])
 
 
 def test_rerank_equal_emotions_preserves_similarity_order():

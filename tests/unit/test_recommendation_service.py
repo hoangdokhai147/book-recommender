@@ -37,9 +37,9 @@ def test_service_embeds_and_fetches_50_candidates_before_reranking(
     session = object()
     embedder = FakeEmbedder()
 
-    result = recommendation_service.RecommendationService(
-        session, embedder
-    ).recommend("query", category_id=12, tone="Happy", limit=1)
+    result = recommendation_service.RecommendationService(session, embedder).recommend(
+        "query", category_id=12, tone="Happy", limit=1
+    )
 
     assert embedder.texts == ["query"]
     assert calls == [

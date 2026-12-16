@@ -1,21 +1,15 @@
-import sys
 from logging.config import fileConfig
-from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-BASE_DIR = (
-    Path(__file__).resolve().parents[1]
-)  # Folder contains alembicx.intersection(y)
-sys.path.append(str(BASE_DIR))
-
+# The repo root is on sys.path via `prepend_sys_path` in alembic.ini.
 # `import backend.models` registers every model on Base.metadata. Without it
 # the metadata is empty and autogenerate would emit DROP for every table (B1).
 # Imported here, not in base.py, to avoid a circular import.
-import backend.models  # noqa: E402, F401
+import backend.models  # noqa: F401
 from backend.core.config import settings
-from backend.db.base import Base  # Contain model metadata
+from backend.db.base import Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -26,7 +20,8 @@ config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Tests run Alembic in-process; preserve existing app loggers instead of disabling them.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # add your model's MetaData object here
 # for 'autogenerate' support

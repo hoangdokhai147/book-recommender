@@ -17,13 +17,15 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "psycopg[binary]>=3.3.9",
     "pgvector>=0.5.1",
+    "fastembed>=0.9,<0.10",
 ]
 
 [dependency-groups]
 # Research notebooks only (uv sync --group notebooks). LangChain + Chroma are
 # for notebooks/vector-search.ipynb, which the pipeline and the API replaced.
 notebooks = [
-    { include-group = "pipeline" },
+    "sentence-transformers>=4.1,<5",
+    "torch>=2.7",
     "chromadb>=1.0.12,<1.1",
     "langchain-community>=0.3,<0.4",
     "langchain-text-splitters>=0.3,<0.4",
@@ -41,16 +43,10 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.8",
 ]
-# Offline data jobs (backend/pipeline: embed). Not shipped with the API: online
-# query embedding will use ONNX to stay under 512 MB RAM (roadmap §4).
-pipeline = [
-    "sentence-transformers>=4.1,<5",
-    "torch>=2.7",
-]
 
 [tool.uv]
 package = false
-default-groups = ["dev", "pipeline"]
+default-groups = ["dev"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -67,6 +63,8 @@ xfail_strict = true
 [tool.ruff]
 target-version = "py312"
 line-length = 88
+# Notebooks are frozen research notes, not maintained or deployed code
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 # Explicit rule set: upgrading ruff must not silently change what is checked
