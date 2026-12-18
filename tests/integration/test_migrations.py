@@ -1,7 +1,7 @@
-"""Migrations, ORM models and the schema decisions of task 1.2 agree.
+"""Migrations, ORM models and the schema decisions.
 
 Runs the real Alembic setup (alembic.ini + migration/env.py) against the test
-database (DEC-12): upgrade to head, then `alembic check` must find nothing to
+database: upgrade to head, then `alembic check` must find nothing to
 generate. Catches B1 (models not imported in env.py) and any model change
 without a migration. The constraint tests pin the ERD decisions in the DB itself.
 """
@@ -62,9 +62,9 @@ def insert_author(conn, name) -> int:
     ).scalar_one()
 
 
-def count(conn, table, book_id) -> int:
+def count(conn, table, value, column="book_id") -> int:
     return conn.execute(
-        text(f"SELECT count(*) FROM {table} WHERE book_id = :b"), {"b": book_id}
+        text(f"SELECT count(*) FROM {table} WHERE {column} = :v"), {"v": value}
     ).scalar_one()
 
 
@@ -143,3 +143,94 @@ def test_embedding_must_have_384_dimensions(conn):
             ),
             {"b": book_id},
         )
+
+
+# --- Schema decisions from task 5.1 (user data) ----------------------------------
+
+
+def insert_user(conn, sub="google-sub-1", email="a@example.com") -> int:
+    return conn.execute(
+        text("INSERT INTO users (google_sub, email) VALUES (:s, :e) RETURNING id"),
+        {"s": sub, "e": email},
+    ).scalar_one()
+
+
+def test_two_users_cannot_share_a_google_sub(conn):
+    insert_user(conn, sub="same-sub", email="a@example.com")
+
+    with pytest.raises(IntegrityError, match="google_sub"):
+        insert_user(conn, sub="same-sub", email="b@example.com")
+
+
+def test_two_users_can_share_an_email(conn):
+    # Google lets an address move between accounts; google_sub is the identity,
+    # so a UNIQUE email would lock out a legitimate login (DEC-21).
+    insert_user(conn, sub="sub-1", email="shared@example.com")
+    insert_user(conn, sub="sub-2", email="shared@example.com")
+
+    shared = conn.execute(
+        text("SELECT count(*) FROM users WHERE email = 'shared@example.com'")
+    ).scalar_one()
+
+    assert shared == 2
+
+
+def test_a_book_cannot_be_favorited_twice_by_one_user(conn):
+    user_id = insert_user(conn)
+    book_id = insert_book(conn)
+    conn.execute(
+        text("INSERT INTO favorites (user_id, book_id) VALUES (:u, :b)"),
+        {"u": user_id, "b": book_id},
+    )
+
+    with pytest.raises(IntegrityError):
+        conn.execute(
+            text("INSERT INTO favorites (user_id, book_id) VALUES (:u, :b)"),
+            {"u": user_id, "b": book_id},
+        )
+
+
+def test_deleting_a_user_removes_their_favorites_and_events(conn):
+    user_id = insert_user(conn)
+    book_id = insert_book(conn)
+    conn.execute(
+        text("INSERT INTO favorites (user_id, book_id) VALUES (:u, :b)"),
+        {"u": user_id, "b": book_id},
+    )
+    conn.execute(
+        text("INSERT INTO events (user_id, event_type) VALUES (:u, 'search')"),
+        {"u": user_id},
+    )
+
+    conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
+
+    for table in ("favorites", "events"):
+        assert count(conn, table, user_id, column="user_id") == 0, table
+
+
+def test_a_favorited_book_cannot_be_deleted(conn):
+    # Favorites are user data, not derived data: a catalog mistake must fail
+    # loudly instead of silently deleting what a person saved (RESTRICT).
+    user_id = insert_user(conn)
+    book_id = insert_book(conn)
+    conn.execute(
+        text("INSERT INTO favorites (user_id, book_id) VALUES (:u, :b)"),
+        {"u": user_id, "b": book_id},
+    )
+
+    with pytest.raises(IntegrityError):
+        conn.execute(text("DELETE FROM books WHERE id = :b"), {"b": book_id})
+
+
+def test_an_event_may_have_no_user(conn):
+    # DEC-23: anonymous searches are stored with no user_id, so the query text
+    # is still available as evaluation data without being tied to a person.
+    conn.execute(
+        text("INSERT INTO events (event_type, query) VALUES ('search', 'a dog story')")
+    )
+
+    anonymous = conn.execute(
+        text("SELECT count(*) FROM events WHERE user_id IS NULL")
+    ).scalar_one()
+
+    assert anonymous == 1
