@@ -147,6 +147,23 @@ def test_a_callback_with_a_forged_state_is_refused(visitor, db_session):
     assert db_session.scalars(select(User)).all() == []
 
 
+@pytest.mark.parametrize("state", ["é", "🐍", "state\x00"])
+def test_a_state_outside_ascii_is_refused_not_a_crash(visitor, state):
+    """`secrets.compare_digest` raises TypeError on non-ASCII str input.
+
+    The value comes straight from the query string, so comparing it as text
+    turned a forged callback into a 500. Comparing the UTF-8 bytes keeps the
+    comparison constant-time and accepts anything a client can send.
+    """
+    visitor.get("/auth/google/login")  # stores a real state to compare against
+
+    response = visitor.get(
+        "/auth/google/callback", params={"code": "c", "state": state}
+    )
+
+    assert response.status_code == 400
+
+
 def test_a_state_cannot_be_replayed(visitor):
     """It is popped on use, so a captured callback URL is worth one attempt."""
     login = visitor.get("/auth/google/login")

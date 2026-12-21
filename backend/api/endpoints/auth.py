@@ -63,7 +63,15 @@ def google_callback(
     # Without this check anyone could hand a victim's browser a callback URL
     # carrying their own code and sign the victim into the attacker's account
     # (login CSRF). compare_digest keeps the comparison constant-time.
-    if not expected or not state or not secrets.compare_digest(expected, state):
+    #
+    # Compared as UTF-8 bytes, not as text: `state` comes straight from the
+    # query string, and compare_digest raises TypeError on a str holding any
+    # character outside ASCII, which would turn a forged callback into a 500.
+    if (
+        not expected
+        or not state
+        or not secrets.compare_digest(expected.encode(), state.encode())
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OAuth state"
         )
