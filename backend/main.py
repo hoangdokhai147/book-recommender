@@ -7,8 +7,9 @@ from functools import cache
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.routing import iter_route_contexts
+from starlette.middleware.sessions import SessionMiddleware
 
-from backend.api.endpoints import books, categories, health, recommendations
+from backend.api.endpoints import auth, books, categories, health, recommendations
 from backend.core.config import settings
 from backend.core.logging import configure_logging
 from backend.ml.embedder import FastEmbedEmbedder
@@ -41,7 +42,29 @@ app = FastAPI(
     version="0.2.0",
 )
 
+
+def add_session_middleware(app: FastAPI) -> None:
+    """Sign the session cookie (DEC-24).
+
+    same_site="lax", not "strict": Google's callback is a top-level navigation
+    from another site, and "strict" would withhold the cookie there, so the
+    `state` check could never find what it stored. "lax" does send the cookie on
+    a top-level GET, and still withholds it from cross-site POSTs, which keeps
+    the write endpoints of task 5.3 out of reach of a plain CSRF form.
+    """
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.SESSION_SECRET,
+        max_age=settings.SESSION_MAX_AGE,
+        same_site="lax",
+        https_only=settings.session_https_only,
+    )
+
+
+add_session_middleware(app)
+
 app.include_router(health.router, tags=["health"])
+app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(categories.router, prefix="/categories", tags=["categories"])
 app.include_router(books.router, prefix="/books", tags=["books"])
 app.include_router(

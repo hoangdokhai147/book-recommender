@@ -21,5 +21,30 @@ class Settings(BaseSettings):
     # Default = the local database from compose.yaml (dev only).
     DATABASE_URL: str = "postgresql+psycopg://book:book@localhost:5432/book_recommender"
 
+    # Signs the session cookie. Required on purpose: a default that works in dev
+    # is a default that ships to production, where it lets anyone forge a
+    # session. Generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"
+    SESSION_SECRET: str
+    SESSION_MAX_AGE: int = 7 * 24 * 60 * 60  # 7 days
+
+    # Empty until a Google OAuth client exists: the catalog must still run
+    # without one, so /auth/login answers 503 instead of the app refusing to boot.
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    # Declared, never derived from the request: behind Render's TLS proxy the app
+    # sees http:// and would build a URI Google rejects (redirect_uri_mismatch).
+    # It must match an Authorized redirect URI in the Google console byte for byte.
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/auth/google/callback"
+
+    @property
+    def session_https_only(self) -> bool:
+        """Whether the session cookie may only travel over HTTPS.
+
+        Derived from the redirect URI rather than configured separately: one
+        knob cannot then disagree with the other and leave the cookie sent in
+        clear over a production deployment.
+        """
+        return self.GOOGLE_REDIRECT_URI.startswith("https://")
+
 
 settings = Settings()

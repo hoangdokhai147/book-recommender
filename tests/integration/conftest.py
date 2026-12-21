@@ -13,10 +13,10 @@ from sqlalchemy import create_engine, event, make_url, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_db, get_embedder
+from backend.api.dependency import get_db, get_embedder, get_oauth
 from backend.core.config import settings
 from backend.main import app
-from tests.doubles import FakeEmbedder
+from tests.doubles import FakeEmbedder, FakeGoogleOAuth
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://book:book@localhost:5432/book_recommender_test"
@@ -88,7 +88,13 @@ def embedder() -> FakeEmbedder:
 
 
 @pytest.fixture
-def client(migrated, embedder) -> Iterator[TestClient]:
+def oauth() -> FakeGoogleOAuth:
+    """The identity provider `client` serves: no network, no Google project."""
+    return FakeGoogleOAuth()
+
+
+@pytest.fixture
+def client(migrated, embedder, oauth) -> Iterator[TestClient]:
     """HTTP client on the test database, one fresh session per request.
 
     Like production: a request never sees objects loaded by the test or by an
@@ -108,6 +114,7 @@ def client(migrated, embedder) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = fresh_session
     app.dependency_overrides[get_embedder] = lambda: embedder
+    app.dependency_overrides[get_oauth] = lambda: oauth
     yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
 

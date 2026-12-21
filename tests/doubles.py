@@ -4,6 +4,7 @@ Kept in a regular module (not conftest.py) so tests can import names from it:
 conftest.py is for fixtures and is not meant to be imported directly.
 """
 
+from backend.core.oauth import GoogleIdentity, OAuthError
 from backend.ml.embedder import MODEL_NAME
 
 EMOTION_COLUMNS = ["anger", "disgust", "fear", "joy", "neutral", "sadness", "surprise"]
@@ -35,3 +36,36 @@ class FakeEmbedder:
     def embed(self, text: str) -> list[float]:
         self.texts.append(text)
         return list(self.vector)
+
+
+class FakeGoogleOAuth:
+    """Stands in for GoogleOAuth: no network, no Google project.
+
+    `identity` is what a successful exchange returns; set `fails` to make the
+    exchange raise, as a provider outage or a reused code would.
+    """
+
+    def __init__(
+        self, identity: GoogleIdentity | None = None, *, configured: bool = True
+    ):
+        self.identity = identity or GoogleIdentity(
+            google_sub="google-sub-1",
+            email="reader@example.com",
+            display_name="A Reader",
+        )
+        self._configured = configured
+        self.fails = False
+        self.codes: list[str] = []
+
+    @property
+    def configured(self) -> bool:
+        return self._configured
+
+    def authorization_url(self, state: str) -> str:
+        return f"https://accounts.example/authorize?state={state}"
+
+    def fetch_identity(self, code: str) -> GoogleIdentity:
+        self.codes.append(code)
+        if self.fails:
+            raise OAuthError("provider refused the code")
+        return self.identity
