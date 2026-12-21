@@ -172,6 +172,13 @@ def test_integer_overflow_params_return_422(client):
     )
 
 
+@pytest.mark.parametrize("q", ["\x00", "dune\x00"])
+def test_nul_byte_in_q_returns_422(client, q):
+    response = client.get("/books", params={"q": q})
+
+    assert response.status_code == 422
+
+
 def test_get_book_query_count_is_constant_regardless_of_author_count(
     client, db_session, count_queries
 ):

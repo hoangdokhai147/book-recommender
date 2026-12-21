@@ -5,7 +5,7 @@ from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_db, get_embedder
-from backend.api.params import DbId
+from backend.api.params import NO_NUL, DbId
 from backend.core.tones import Tone
 from backend.ml.embedder import Embedder
 from backend.schemas.recommendation import RecommendationItem
@@ -22,6 +22,7 @@ def recommend(
     q: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+        NO_NUL,
         Query(),
     ],
     category_id: DbId | None = None,

@@ -122,6 +122,14 @@ def test_query_over_500_characters_returns_422(client, embedder):
     assert embedder.texts == []
 
 
+@pytest.mark.parametrize("q", ["\x00", "books\x00"])
+def test_nul_byte_in_q_returns_422(client, embedder, q):
+    response = client.get("/recommendations", params={"q": q})
+
+    assert response.status_code == 422
+    assert embedder.texts == []
+
+
 def test_default_limit_is_16_and_maximum_limit_is_50(client, db_session):
     fiction = make_category(db_session, "Fiction")
     for i in range(17):
