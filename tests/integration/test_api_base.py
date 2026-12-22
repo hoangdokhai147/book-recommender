@@ -134,14 +134,14 @@ def test_unmatched_request_is_logged_without_its_path(client, caplog):
     assert records[0].route == "unmatched"
 
 
-def test_root_redirects_to_docs_and_logs_its_route(client, caplog):
+def test_root_serves_the_search_page_and_logs_its_route(client, caplog):
     caplog.set_level(logging.INFO, logger="backend.request")
 
-    response = client.get("/", follow_redirects=False)
+    response = client.get("/")
 
     records = _request_records(caplog)
-    assert response.status_code in (307, 308)
-    assert response.headers["location"] == "/api/docs"
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
     assert len(records) == 1
     assert records[0].route == "/"
 

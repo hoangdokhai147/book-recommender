@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}History · Book Recommender{% endblock %}
+
+{% block main %}
+<h1>Your history <span class="count">{{ total }}</span></h1>
+<p class="notice">
+  Everything recorded about you: searches, saved books, and sign-ins. Erasing
+  removes the rows outright — nothing is kept under another name.
+</p>
+
+{% if events %}
+  <table class="history">
+    <thead><tr><th>When</th><th>What</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for event in events %}
+        <tr>
+          <td><time datetime="{{ event.created_at.isoformat() }}">
+            {{ event.created_at.strftime("%Y-%m-%d %H:%M") }}</time></td>
+          <td>{{ event.event_type.replace("_", " ") }}</td>
+          <td>{% if event.query %}“{{ event.query }}”{% elif event.payload %}{{ event.payload }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <nav class="pager">
+    {% if page > 1 %}<a href="/history?page={{ page - 1 }}">← Newer</a>{% endif %}
+    {% if has_next %}<a href="/history?page={{ page + 1 }}">Older →</a>{% endif %}
+  </nav>
+  <form method="post" action="/history/delete"
+        onsubmit="return confirm('Erase all {{ total }} rows? This cannot be undone.')">
+    <button type="submit" class="danger">Erase my history</button>
+  </form>
+{% else %}
+  <p class="empty">Nothing recorded yet.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,23 @@
+{# One result card. `saved` is the set of book ids this visitor has saved. #}
+<li class="card" id="book-{{ book.id }}">
+  {% if book.thumbnail %}
+    <img src="{{ book.thumbnail }}" alt="" loading="lazy" width="80" height="120">
+  {% else %}
+    <div class="no-cover" aria-hidden="true"></div>
+  {% endif %}
+  <div class="card-body">
+    <h3>{{ book.title }}</h3>
+    {% if book.authors %}<p class="authors">{{ book.authors | join(", ") }}</p>{% endif %}
+    <p class="meta">
+      {{ book.category.name }}{% if book.published_year %} · {{ book.published_year }}{% endif %}
+      {% if similarity is not none %} · match {{ "%.2f"|format(similarity) }}{% endif %}
+    </p>
+  </div>
+  {% if user %}
+    <button class="heart" data-book-id="{{ book.id }}"
+            aria-pressed="{{ 'true' if book.id in saved else 'false' }}"
+            title="{{ 'Remove from saved' if book.id in saved else 'Save this book' }}">
+      {{ "♥" if book.id in saved else "♡" }}
+    </button>
+  {% endif %}
+</li>

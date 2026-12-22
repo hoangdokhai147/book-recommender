@@ -1,25 +1,21 @@
-import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import StringConstraints
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_current_user, get_db, get_embedder
 from backend.api.params import NO_NUL, DbId
-from backend.core.events import EventType
 from backend.core.tones import Tone
 from backend.ml.embedder import Embedder
 from backend.models import User
-from backend.repositories import event as event_repo
 from backend.schemas.recommendation import RecommendationItem
+from backend.services.activity import record_search
 from backend.services.recommendation import (
     INITIAL_CANDIDATE_LIMIT,
     RecommendationService,
 )
 
-logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -50,20 +46,12 @@ def recommend(
             limit=limit,
         )
     ]
-    try:
-        event_repo.record(
-            db,
-            event_type=EventType.SEARCHED,
-            user_id=user.id if user is not None else None,
-            query=q,
-            payload={
-                "category_id": category_id,
-                "tone": tone.value if tone is not None else None,
-                "result_count": len(items),
-            },
-        )
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        logger.warning("Failed to record search event", exc_info=True)
+    record_search(
+        db,
+        query=q,
+        category_id=category_id,
+        tone=tone,
+        result_count=len(items),
+        user_id=user.id if user is not None else None,
+    )
     return items

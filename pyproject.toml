@@ -22,6 +22,8 @@ dependencies = [
     # itsdangerous ký cookie phiên cho Starlette SessionMiddleware.
     "httpx2>=2.17",
     "itsdangerous>=2.2",
+    # jinja2: renders the pages of backend/web (DEC-22).
+    "jinja2>=3.1.6",
 ]
 
 [dependency-groups]

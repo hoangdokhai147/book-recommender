@@ -55,3 +55,20 @@ def remove(session: Session, user_id: int, book_id: int) -> bool:
         )
     )
     return result.rowcount > 0
+
+
+def saved_book_ids(session: Session, user_id: int, book_ids: Sequence[int]) -> set[int]:
+    """Which of `book_ids` this user has saved.
+
+    One query for a whole page of results, so rendering a filled or empty heart
+    per book costs nothing per book.
+    """
+    if not book_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Favorite.book_id).where(
+                Favorite.user_id == user_id, Favorite.book_id.in_(book_ids)
+            )
+        ).all()
+    )
