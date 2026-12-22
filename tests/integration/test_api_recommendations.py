@@ -1,7 +1,16 @@
 """HTTP contract of GET /recommendations."""
 
 import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import PendingRollbackError
+from sqlalchemy.orm import Session
 
+from backend.api.dependency import get_db
+from backend.core.events import EventType
+from backend.core.oauth import GoogleIdentity
+from backend.main import app
+from backend.models import Event
+from backend.repositories import event as event_repo
 from tests.doubles import EMOTION_COLUMNS
 from tests.integration.factories import make_book, make_category, vector
 
@@ -97,7 +106,8 @@ def test_recommendations_strip_query_rerank_and_return_book_fields(
     assert one_result.status_code == 200
     assert [item["book"]["title"] for item in one_result.json()] == ["Tone match"]
     assert embedder.texts == ["books about animals", "books about animals"]
-    assert len(sql_three) == len(sql_one) == 3
+    # 3 queries for books/authors + 1 INSERT into events.
+    assert len(sql_three) == len(sql_one) == 4
 
 
 def test_invalid_tone_returns_422(client):
@@ -157,3 +167,104 @@ def test_limit_outside_range_returns_422(client, limit):
     response = client.get("/recommendations", params={"q": "books", "limit": limit})
 
     assert response.status_code == 422
+
+
+def test_recommendations_record_searched_event_for_anonymous_visitor(
+    client, db_session
+):
+    fiction = make_category(db_session, "Fiction")
+    make_book(db_session, fiction, title="Dune", embedding=vector(1))
+    db_session.commit()
+
+    response = client.get(
+        "/recommendations",
+        params={"q": "  desert planet  ", "category_id": fiction.id, "tone": "Happy"},
+    )
+
+    assert response.status_code == 200
+    events = db_session.scalars(
+        select(Event).where(Event.event_type == EventType.SEARCHED)
+    ).all()
+    assert len(events) == 1
+    assert events[0].user_id is None
+    assert events[0].query == "desert planet"
+    assert events[0].payload == {
+        "category_id": fiction.id,
+        "tone": "Happy",
+        "result_count": 1,
+    }
+
+
+def test_recommendations_record_searched_event_with_user_id_when_signed_in(
+    sign_in, db_session
+):
+    fiction = make_category(db_session, "Fiction")
+    make_book(db_session, fiction, title="Dune", embedding=vector(1))
+    db_session.commit()
+
+    browser = sign_in(
+        GoogleIdentity(
+            google_sub="sub-searcher",
+            email="searcher@example.com",
+            display_name="Searcher",
+        )
+    )
+    response = browser.get("/recommendations", params={"q": "  space opera  "})
+
+    assert response.status_code == 200
+    searched = db_session.scalar(
+        select(Event).where(Event.event_type == EventType.SEARCHED)
+    )
+    assert searched is not None
+    assert searched.user_id == 1
+    assert searched.query == "space opera"
+    assert searched.payload == {
+        "category_id": None,
+        "tone": None,
+        "result_count": 1,
+    }
+
+
+def test_recommendations_still_succeed_when_event_write_fails(
+    client, db_session, db_engine
+):
+    fiction = make_category(db_session, "Fiction")
+    book = make_book(db_session, fiction, title="Dune", embedding=vector(1))
+    db_session.commit()
+    usable_after: dict[str, bool] = {}
+
+    def read_only_session():
+        with Session(db_engine) as session:
+            session.execute(text("SET TRANSACTION READ ONLY"))
+            yield session
+            # Exceptions raised in yield-dependency teardown are swallowed after the
+            # response is sent, so record session health and assert in the test body.
+            try:
+                session.scalar(text("SELECT 1"))
+                usable_after["ok"] = True
+            except PendingRollbackError:
+                usable_after["ok"] = False
+
+    app.dependency_overrides[get_db] = read_only_session
+    response = client.get("/recommendations", params={"q": "dune"})
+
+    assert response.status_code == 200
+    assert [item["book"]["id"] for item in response.json()] == [book.id]
+    assert usable_after == {"ok": True}
+
+
+def test_recommendations_do_not_swallow_programming_errors_when_recording_event(
+    client, db_session, monkeypatch
+):
+    fiction = make_category(db_session, "Fiction")
+    make_book(db_session, fiction, title="Dune", embedding=vector(1))
+    db_session.commit()
+
+    def raise_bug(*args, **kwargs):
+        raise TypeError("unexpected bug")
+
+    monkeypatch.setattr(event_repo, "record", raise_bug)
+
+    response = client.get("/recommendations", params={"q": "dune"})
+
+    assert response.status_code == 500
