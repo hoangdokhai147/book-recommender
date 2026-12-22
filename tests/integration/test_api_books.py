@@ -10,7 +10,7 @@ pytestmark = pytest.mark.db
 
 @pytest.mark.parametrize("limit", [0, 101])
 def test_invalid_limit_returns_422(client, limit):
-    response = client.get("/books", params={"limit": limit})
+    response = client.get("/api/books", params={"limit": limit})
 
     assert response.status_code == 422
 
@@ -27,7 +27,7 @@ def test_returns_paginated_envelope_and_book_fields(client, db_session):
     )
     db_session.commit()
 
-    response = client.get("/books", params={"limit": 20, "offset": 0})
+    response = client.get("/api/books", params={"limit": 20, "offset": 0})
 
     assert response.status_code == 200
     assert response.json() == {
@@ -70,9 +70,9 @@ def test_query_count_is_constant_regardless_of_page_size(
     db_session.commit()
 
     with count_queries() as sql_page_2:
-        resp_2 = client.get("/books", params={"limit": 2, "offset": 0})
+        resp_2 = client.get("/api/books", params={"limit": 2, "offset": 0})
     with count_queries() as sql_page_10:
-        resp_10 = client.get("/books", params={"limit": 10, "offset": 0})
+        resp_10 = client.get("/api/books", params={"limit": 10, "offset": 0})
 
     assert resp_2.status_code == 200
     assert resp_10.status_code == 200
@@ -89,7 +89,7 @@ def test_forwards_category_id_and_q_filters(client, db_session):
     make_book(db_session, nonfiction, title="Dune Encyclopedia")
     db_session.commit()
 
-    response = client.get("/books", params={"category_id": fiction.id, "q": "dune"})
+    response = client.get("/api/books", params={"category_id": fiction.id, "q": "dune"})
 
     assert response.status_code == 200
     body = response.json()
@@ -119,7 +119,7 @@ def test_get_book_returns_full_detail_without_embedding(client, db_session):
     )
     db_session.commit()
 
-    response = client.get(f"/books/{book.id}")
+    response = client.get(f"/api/books/{book.id}")
 
     assert response.status_code == 200
     body = response.json()
@@ -149,15 +149,15 @@ def test_get_book_returns_null_emotions_when_absent(client, db_session):
     book = make_book(db_session, fiction, title="No Emotions")
     db_session.commit()
 
-    response = client.get(f"/books/{book.id}")
+    response = client.get(f"/api/books/{book.id}")
 
     assert response.status_code == 200
     assert response.json()["emotions"] is None
 
 
 def test_get_book_404_and_422(client):
-    missing = client.get("/books/999999")
-    invalid = client.get("/books/abc")
+    missing = client.get("/api/books/999999")
+    invalid = client.get("/api/books/abc")
 
     assert missing.status_code == 404
     assert missing.json() == {"detail": "Book not found"}
@@ -165,11 +165,21 @@ def test_get_book_404_and_422(client):
 
 
 def test_integer_overflow_params_return_422(client):
-    assert client.get("/books/2147483648").status_code == 422
-    assert client.get("/books", params={"category_id": 2147483648}).status_code == 422
+    assert client.get("/api/books/2147483648").status_code == 422
     assert (
-        client.get("/books", params={"offset": 9223372036854775808}).status_code == 422
+        client.get("/api/books", params={"category_id": 2147483648}).status_code == 422
     )
+    assert (
+        client.get("/api/books", params={"offset": 9223372036854775808}).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize("q", ["\x00", "dune\x00"])
+def test_nul_byte_in_q_returns_422(client, q):
+    response = client.get("/api/books", params={"q": q})
+
+    assert response.status_code == 422
 
 
 def test_get_book_query_count_is_constant_regardless_of_author_count(
@@ -185,9 +195,9 @@ def test_get_book_query_count_is_constant_regardless_of_author_count(
     db_session.commit()
 
     with count_queries() as sql_one:
-        r1 = client.get(f"/books/{one_id}")
+        r1 = client.get(f"/api/books/{one_id}")
     with count_queries() as sql_five:
-        r5 = client.get(f"/books/{five_id}")
+        r5 = client.get(f"/api/books/{five_id}")
 
     assert r1.status_code == 200
     assert r5.status_code == 200
@@ -230,7 +240,7 @@ def test_similar_books_use_saved_vector_exclude_source_and_do_not_embed(
     db_session.commit()
 
     with count_queries() as sql:
-        response = client.get(f"/books/{source_id}/similar")
+        response = client.get(f"/api/books/{source_id}/similar")
 
     assert response.status_code == 200
     items = response.json()
@@ -254,7 +264,7 @@ def test_similar_books_returns_404_when_book_or_embedding_is_missing(
     else:
         book_id = 999999
 
-    response = client.get(f"/books/{book_id}/similar")
+    response = client.get(f"/api/books/{book_id}/similar")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Book or embedding not found"}
@@ -274,9 +284,9 @@ def test_similar_books_default_limit_is_8_and_respects_requested_limit(
         )
     db_session.commit()
 
-    default_response = client.get(f"/books/{source.id}/similar")
-    one_result = client.get(f"/books/{source.id}/similar", params={"limit": 1})
-    max_response = client.get(f"/books/{source.id}/similar", params={"limit": 50})
+    default_response = client.get(f"/api/books/{source.id}/similar")
+    one_result = client.get(f"/api/books/{source.id}/similar", params={"limit": 1})
+    max_response = client.get(f"/api/books/{source.id}/similar", params={"limit": 50})
 
     assert default_response.status_code == 200
     assert len(default_response.json()) == 8
@@ -288,6 +298,6 @@ def test_similar_books_default_limit_is_8_and_respects_requested_limit(
 
 @pytest.mark.parametrize("limit", [0, 51])
 def test_similar_books_rejects_limit_outside_range(client, limit):
-    response = client.get("/books/1/similar", params={"limit": limit})
+    response = client.get("/api/books/1/similar", params={"limit": limit})
 
     assert response.status_code == 422

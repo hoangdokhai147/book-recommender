@@ -1,7 +1,8 @@
 """Fixtures for tests that need the real Postgres database (marker `db`, DEC-12)."""
 
 import os
-from collections.abc import Iterator
+import re
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -13,10 +14,16 @@ from sqlalchemy import create_engine, event, make_url, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_db, get_embedder
+from backend.api.dependency import (
+    _search_limiter,  # the app's own instance
+    get_db,
+    get_embedder,
+    get_oauth,
+)
 from backend.core.config import settings
+from backend.core.oauth import GoogleIdentity
 from backend.main import app
-from tests.doubles import FakeEmbedder
+from tests.doubles import FakeEmbedder, FakeGoogleOAuth
 
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+psycopg://book:book@localhost:5432/book_recommender_test"
@@ -88,7 +95,13 @@ def embedder() -> FakeEmbedder:
 
 
 @pytest.fixture
-def client(migrated, embedder) -> Iterator[TestClient]:
+def oauth() -> FakeGoogleOAuth:
+    """The identity provider `client` serves: no network, no Google project."""
+    return FakeGoogleOAuth()
+
+
+@pytest.fixture
+def client(migrated, embedder, oauth) -> Iterator[TestClient]:
     """HTTP client on the test database, one fresh session per request.
 
     Like production: a request never sees objects loaded by the test or by an
@@ -108,8 +121,35 @@ def client(migrated, embedder) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = fresh_session
     app.dependency_overrides[get_embedder] = lambda: embedder
+    app.dependency_overrides[get_oauth] = lambda: oauth
     yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def sign_in(
+    client: TestClient, oauth: FakeGoogleOAuth
+) -> Callable[[GoogleIdentity | None], TestClient]:
+    """Return a factory that signs in as a given identity with its own cookie jar."""
+    # `client` is requested for its side effect: it installs and tears down
+    # app.dependency_overrides (get_db, get_embedder, get_oauth).
+
+    def _sign_in(identity: GoogleIdentity | None = None) -> TestClient:
+        browser = TestClient(app, raise_server_exceptions=False)
+        if identity is not None:
+            app.dependency_overrides[get_oauth] = lambda: FakeGoogleOAuth(identity)
+        try:
+            login = browser.get("/auth/google/login", follow_redirects=False)
+            state = login.headers["location"].split("state=")[1]
+            browser.get(
+                f"/auth/google/callback?code=the-code&state={state}",
+                follow_redirects=False,
+            )
+        finally:
+            app.dependency_overrides[get_oauth] = lambda: oauth
+        return browser
+
+    return _sign_in
 
 
 @pytest.fixture
@@ -134,3 +174,30 @@ def count_queries(migrated):
             event.remove(migrated, "before_cursor_execute", record)
 
     return _count
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limit():
+    """Give each test the whole search budget.
+
+    The limiter is one object for the process (it guards one instance), so
+    without this the tests would spend each other's budget and fail in whatever
+    order they happened to run. Tests that care about the limit set their own.
+    """
+    _search_limiter.reset()
+    yield
+    _search_limiter.reset()
+
+
+@pytest.fixture
+def form_token():
+    """Read a form's CSRF token off a rendered page, the way a browser does."""
+
+    def _token(browser, path: str = "/") -> str:
+        page = browser.get(path)
+        assert page.status_code == 200, f"{path} returned {page.status_code}"
+        match = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
+        assert match is not None, f"no CSRF token rendered on {path}"
+        return match.group(1)
+
+    return _token

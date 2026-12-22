@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block main %}
+<form class="search" method="get" action="/">
+  <input type="search" name="q" value="{{ q }}" maxlength="500" autofocus
+         placeholder="A story about forgiveness, set at sea…" aria-label="What do you feel like reading?">
+  <select name="category_id" aria-label="Category">
+    <option value="">Any category</option>
+    {% for category in categories %}
+      <option value="{{ category.id }}" {% if category.id == category_id %}selected{% endif %}>
+        {{ category.name }}
+      </option>
+    {% endfor %}
+  </select>
+  <select name="tone" aria-label="Tone">
+    <option value="">Any tone</option>
+    {% for name in tones %}
+      <option value="{{ name }}" {% if name == tone %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Search</button>
+</form>
+
+<p class="notice">
+  Searches are stored, including the words you type, to improve the
+  recommendations. {% if user %}Yours are listed under <a href="/history">History</a>,
+  where you can erase them.{% else %}Signed out, a search is kept without any
+  link to you.{% endif %}
+</p>
+
+{% if q %}
+  {% if items %}
+    <ul class="cards">
+      {% for item in items %}
+        {% with book = item.book, similarity = item.similarity %}
+          {% include "_book_card.html" %}
+        {% endwith %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Nothing matched “{{ q }}”. Try fewer words, or drop the filters.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

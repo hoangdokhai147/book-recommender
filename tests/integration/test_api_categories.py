@@ -15,7 +15,7 @@ def test_lists_categories_with_book_count_in_one_query(
     db_session.commit()
 
     with count_queries() as sql:
-        response = client.get("/categories")
+        response = client.get("/api/categories")
 
     assert response.status_code == 200
     assert response.json() == [{"id": fiction.id, "name": "Fiction", "book_count": 1}]
@@ -23,7 +23,7 @@ def test_lists_categories_with_book_count_in_one_query(
 
 
 def test_empty_catalog_is_an_empty_list(client):
-    response = client.get("/categories")
+    response = client.get("/api/categories")
 
     assert response.status_code == 200
     assert response.json() == []

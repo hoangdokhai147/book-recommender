@@ -19,10 +19,30 @@ from backend.models import (
     BookEmbedding,
     BookEmotions,
     Category,
+    User,
 )
 from backend.models.books import EMBEDDING_DIM
 
 _isbn = count(1)
+_user = count(1)
+
+
+def make_user(
+    session: Session,
+    *,
+    email: str | None = None,
+    display_name: str | None = "Test User",
+    google_sub: str | None = None,
+) -> User:
+    n = next(_user)
+    user = User(
+        google_sub=google_sub or f"google-sub-{n}",
+        email=email or f"user{n}@example.com",
+        display_name=display_name,
+    )
+    session.add(user)
+    session.flush()
+    return user
 
 
 def make_category(session: Session, name: str = "Fiction") -> Category:

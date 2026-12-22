@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_db, get_embedder
-from backend.api.params import MAX_PG_INT, DbId
+from backend.api.params import MAX_PG_INT, DbId, SearchQuery
 from backend.ml.embedder import Embedder
 from backend.repositories import book as book_repo
 from backend.schemas.book import BookDetail, BookListResponse
@@ -18,7 +18,7 @@ def list_books(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=MAX_PG_INT),
     category_id: DbId | None = None,
-    q: str | None = Query(default=None, max_length=100),
+    q: SearchQuery | None = Query(default=None, max_length=100),
     db: Session = Depends(get_db),
 ):
     """Paginated book catalog with optional category and case-insensitive title filter."""

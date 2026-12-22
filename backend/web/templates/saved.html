@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Saved · Book Recommender{% endblock %}
+
+{% block main %}
+<h1>Saved books <span class="count">{{ total }}</span></h1>
+
+{% if books %}
+  <ul class="cards">
+    {% set saved = books | map(attribute="id") | list %}
+    {% for book in books %}
+      {% with similarity = none %}
+        {% include "_book_card.html" %}
+      {% endwith %}
+    {% endfor %}
+  </ul>
+  <nav class="pager">
+    {% if page > 1 %}<a href="/saved?page={{ page - 1 }}">← Newer</a>{% endif %}
+    {% if has_next %}<a href="/saved?page={{ page + 1 }}">Older →</a>{% endif %}
+  </nav>
+{% else %}
+  <p class="empty">Nothing saved yet. <a href="/">Find something to read.</a></p>
+{% endif %}
+{% endblock %}
