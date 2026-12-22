@@ -59,17 +59,36 @@ def test_the_socket_address_is_used_when_no_proxy_is_trusted():
     assert client_ip(request, trust_proxy=False) == "10.0.0.9"
 
 
-def test_a_spoofed_forwarded_header_is_ignored_without_a_proxy():
-    """The whole reason TRUST_PROXY_HEADER defaults to off."""
+def test_a_forwarded_header_is_ignored_entirely_without_a_proxy():
+    """The whole reason TRUST_PROXY_HEADER defaults to off: with nothing
+    appending to the header, every entry in it came from the caller."""
     request = request_with(client=("10.0.0.9", 1234), forwarded="9.9.9.9, 8.8.8.8")
 
     assert client_ip(request, trust_proxy=False) == "10.0.0.9"
 
 
-def test_the_left_most_forwarded_entry_is_the_client_behind_a_proxy():
-    request = request_with(client=("10.0.0.9", 1234), forwarded="203.0.113.7, 10.0.0.1")
+def test_the_last_forwarded_entry_is_the_client_behind_a_proxy():
+    """The proxy appends the address it received the request from, so the last
+    entry is the only one the caller could not have written."""
+    request = request_with(client=("10.0.0.9", 1234), forwarded="10.0.0.1, 203.0.113.7")
 
     assert client_ip(request, trust_proxy=True) == "203.0.113.7"
+
+
+def test_a_forged_prefix_cannot_change_who_is_counted():
+    """Production found this one: with the budget spent, a request carrying
+    `X-Forwarded-For: 203.0.113.99` was served again, because Render appends to
+    the header instead of replacing it and the first entry was being read."""
+    honest = request_with(client=("10.0.0.9", 1234), forwarded="203.0.113.7")
+    forged = request_with(client=("10.0.0.9", 1234), forwarded="9.9.9.9, 203.0.113.7")
+
+    assert client_ip(forged, trust_proxy=True) == client_ip(honest, trust_proxy=True)
+
+
+def test_a_header_of_nothing_but_separators_falls_back_to_the_socket():
+    request = request_with(client=("10.0.0.9", 1234), forwarded=" , ,")
+
+    assert client_ip(request, trust_proxy=True) == "10.0.0.9"
 
 
 def test_a_proxy_that_sent_no_header_falls_back_to_the_socket():

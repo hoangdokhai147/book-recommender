@@ -133,14 +133,25 @@ async def verify_csrf(request: Request) -> None:
 def client_ip(request: Request, *, trust_proxy: bool) -> str:
     """Who to count a request against.
 
-    With `trust_proxy`, the left-most X-Forwarded-For entry is the original
-    client -- true only when exactly one proxy we control appends to that
-    header, as Render's does. Trusting it without such a proxy lets any caller
-    name any IP and walk past the rate limit, which is why it is off by default
-    and turned on per deployment.
+    With `trust_proxy`, the *last* X-Forwarded-For entry is used: a proxy
+    appends the address it received the request from, so that entry is the one
+    thing in the header the caller could not choose. Everything to its left was
+    sent by the caller and is worth nothing.
+
+    This started out reading the first entry, which is what the header's own
+    documentation describes -- and production proved it wrong within minutes:
+    with the budget already spent, `curl -H 'X-Forwarded-For: 203.0.113.99'`
+    was served again, because Render appends to the header rather than
+    replacing it. Reading the first entry let anyone reset their own limit with
+    one header.
+
+    Assumes exactly one appending proxy, which is what a Render web service
+    has. Without such a proxy, `trust_proxy` must stay off: then there is
+    nothing in the header but what the caller wrote.
     """
     if trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
+        forwarded = request.headers.get("x-forwarded-for", "")
+        entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if entries:
+            return entries[-1]
     return request.client.host if request.client else "unknown"
