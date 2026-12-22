@@ -80,10 +80,7 @@ def enforce_search_limit(request: Request) -> None:
     locked out of a search they never ran. This way the limit sits exactly
     where the cost is.
     """
-    retry_after = _search_limiter.hit(
-        client_ip(request, trust_proxy=settings.TRUST_PROXY_HEADER),
-        time.monotonic(),
-    )
+    retry_after = _search_limiter.hit(client_ip(request), time.monotonic())
     if retry_after is None:
         return
     raise HTTPException(

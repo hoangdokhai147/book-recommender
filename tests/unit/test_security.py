@@ -9,6 +9,7 @@ from backend.core.security import (
     client_addr_kind,
     client_ip,
     forwarded_entries,
+    forwarded_shape,
     security_headers,
 )
 
@@ -106,52 +107,41 @@ def test_the_kind_never_reveals_the_address():
     assert "8.8.8.8" not in kind
 
 
-def test_the_socket_address_is_used_when_no_proxy_is_trusted():
-    request = request_with(client=("10.0.0.9", 1234), forwarded="1.2.3.4")
-
-    assert client_ip(request, trust_proxy=False) == "10.0.0.9"
-
-
-def test_a_forwarded_header_is_ignored_entirely_without_a_proxy():
-    """The whole reason TRUST_PROXY_HEADER defaults to off: with nothing
-    appending to the header, every entry in it came from the caller."""
-    request = request_with(client=("10.0.0.9", 1234), forwarded="9.9.9.9, 8.8.8.8")
-
-    assert client_ip(request, trust_proxy=False) == "10.0.0.9"
-
-
-def test_the_last_forwarded_entry_is_the_client_behind_a_proxy():
-    """The proxy appends the address it received the request from, so the last
-    entry is the only one the caller could not have written."""
-    request = request_with(client=("10.0.0.9", 1234), forwarded="10.0.0.1, 203.0.113.7")
-
-    assert client_ip(request, trust_proxy=True) == "203.0.113.7"
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        (None, ""),
+        ("8.8.8.8", "public"),
+        ("8.8.8.8, 10.0.0.1", "public,private"),
+        # What production actually sends: the caller, then Render's two hops.
+        ("8.8.8.8, 10.0.0.1, 10.0.0.2", "public,private,private"),
+        ("1.2.3.4, 8.8.8.8, 10.0.0.1, 10.0.0.2", "public,public,private,private"),
+        ("not-an-ip, 10.0.0.1", "unknown,private"),
+    ],
+    ids=["absent", "one", "two", "render-today", "forged-prefix", "garbage"],
+)
+def test_the_shape_reports_kinds_in_order(header, expected):
+    assert forwarded_shape(request_with(client=None, forwarded=header)) == expected
 
 
-def test_a_forged_prefix_cannot_change_who_is_counted():
-    """Production found this one: with the budget spent, a request carrying
-    `X-Forwarded-For: 203.0.113.99` was served again, because Render appends to
-    the header instead of replacing it and the first entry was being read."""
-    honest = request_with(client=("10.0.0.9", 1234), forwarded="203.0.113.7")
-    forged = request_with(client=("10.0.0.9", 1234), forwarded="9.9.9.9, 203.0.113.7")
+def test_the_shape_never_reveals_an_address():
+    shape = forwarded_shape(request_with(client=None, forwarded="8.8.8.8, 10.0.0.1"))
 
-    assert client_ip(forged, trust_proxy=True) == client_ip(honest, trust_proxy=True)
+    assert "8.8.8.8" not in shape and "10.0.0.1" not in shape
 
 
-def test_a_header_of_nothing_but_separators_falls_back_to_the_socket():
-    request = request_with(client=("10.0.0.9", 1234), forwarded=" , ,")
+def test_the_counted_address_is_the_connection_uvicorn_resolved():
+    """`client_ip` no longer reads X-Forwarded-For at all: uvicorn's own
+    middleware has already walked it and rewritten the connection address.
+    Whatever a caller writes into that header is therefore irrelevant here --
+    which is the point, after two readings of it were wrong in production."""
+    honest = request_with(client=("203.0.113.7", 1234), forwarded=None)
+    forged = request_with(client=("203.0.113.7", 1234), forwarded="9.9.9.9, 1.2.3.4")
 
-    assert client_ip(request, trust_proxy=True) == "10.0.0.9"
-
-
-def test_a_proxy_that_sent_no_header_falls_back_to_the_socket():
-    request = request_with(client=("10.0.0.9", 1234), forwarded=None)
-
-    assert client_ip(request, trust_proxy=True) == "10.0.0.9"
+    assert client_ip(honest) == "203.0.113.7"
+    assert client_ip(forged) == "203.0.113.7"
 
 
 def test_a_request_with_no_client_is_still_countable():
     """One bucket for all of them beats raising inside the limiter."""
-    request = request_with(client=None, forwarded=None)
-
-    assert client_ip(request, trust_proxy=False) == "unknown"
+    assert client_ip(request_with(client=None, forwarded=None)) == "unknown"

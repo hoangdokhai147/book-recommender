@@ -175,21 +175,24 @@ def test_mount_does_not_break_request_logging(client, tmp_path):
 
 @pytest.mark.parametrize(
     ("header", "expected"),
-    [(None, 0), ("203.0.113.7", 1), ("203.0.113.7, 10.0.0.1", 2)],
-    ids=["none", "one", "two"],
+    [
+        (None, ""),
+        ("8.8.8.8", "public"),
+        ("8.8.8.8, 10.0.0.1, 10.0.0.2", "public,private,private"),
+    ],
+    ids=["none", "one", "render-today"],
 )
-def test_the_log_records_how_many_hops_wrote_to_forwarded_for(
+def test_the_log_describes_the_forwarded_header_without_its_addresses(
     client, caplog, header, expected
 ):
-    """A count, never the addresses. The rate limit has to find the caller in
-    that header, and a guess about its shape has been wrong in production
-    twice; this is what turns the next decision into a measurement."""
+    """Kinds, never addresses. This is how a change in the platform's hops
+    becomes visible before it quietly breaks the rate limit."""
     caplog.set_level(logging.INFO, logger="backend.request")
 
     client.get("/api/categories", headers={"X-Forwarded-For": header} if header else {})
 
     record = _request_records(caplog)[0]
-    assert record.xff_count == expected
+    assert record.xff_shape == expected
     # "testclient", not an address: TestClient opens no socket, so this says
     # nothing about production -- the point of measuring it there.
     assert record.client_addr_kind == "unknown"
@@ -204,7 +207,7 @@ def test_the_request_log_carries_exactly_these_fields(client, caplog):
     """
     caplog.set_level(logging.INFO, logger="backend.request")
 
-    client.get("/api/categories", headers={"X-Forwarded-For": "203.0.113.7"})
+    client.get("/api/categories", headers={"X-Forwarded-For": "8.8.8.8"})
 
     # Asserted on the line the formatter emits, not on the record's attributes:
     # the file is what would carry the address.
@@ -219,7 +222,7 @@ def test_the_request_log_carries_exactly_these_fields(client, caplog):
         "route",
         "status",
         "duration_ms",
-        "xff_count",
+        "xff_shape",
         "client_addr_kind",
     }
-    assert "203.0.113.7" not in json.dumps(line)
+    assert "8.8.8.8" not in json.dumps(line)
