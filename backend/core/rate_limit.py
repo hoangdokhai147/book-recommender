@@ -6,6 +6,7 @@ a hundred users. The cost of that choice is explicit -- a second instance would
 each keep their own counts, so the effective limit would double.
 """
 
+import threading
 from collections import OrderedDict, deque
 
 # A flood from many addresses evicts entries faster than they expire. Per-key
@@ -30,6 +31,14 @@ class SlidingWindowLimiter:
         self.window_seconds = window_seconds
         self.max_keys = max_keys
         self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+        # The endpoints are sync `def`, so FastAPI runs them in a threadpool
+        # and several threads call hit() at once. Read-then-write on _hits is
+        # not atomic across those threads: measured on production without this
+        # lock, 20 simultaneous searches got 17 through a limit of 15, because
+        # two threads each saw a count below the limit before either appended.
+        # Uncontended it costs microseconds, which is nothing beside the
+        # embedding this guards.
+        self._lock = threading.Lock()
 
     def hit(self, key: str, now: float) -> float | None:
         """Record one hit. Return None when allowed, else seconds to wait.
@@ -37,27 +46,29 @@ class SlidingWindowLimiter:
         The returned wait is until the oldest hit in the window expires, so a
         caller that obeys it is let straight back in rather than guessing.
         """
-        hits = self._hits.get(key)
-        if hits is None:
-            hits = deque()
-            self._hits[key] = hits
-        self._hits.move_to_end(key)
+        with self._lock:
+            hits = self._hits.get(key)
+            if hits is None:
+                hits = deque()
+                self._hits[key] = hits
+            self._hits.move_to_end(key)
 
-        cutoff = now - self.window_seconds
-        while hits and hits[0] <= cutoff:
-            hits.popleft()
+            cutoff = now - self.window_seconds
+            while hits and hits[0] <= cutoff:
+                hits.popleft()
 
-        if len(hits) >= self.limit:
-            # Refusing does not count as a hit: a client hammering a closed
-            # door would otherwise push its own window forward forever.
-            return max(0.0, hits[0] + self.window_seconds - now)
+            if len(hits) >= self.limit:
+                # Refusing does not count as a hit: a client hammering a closed
+                # door would otherwise push its own window forward forever.
+                return max(0.0, hits[0] + self.window_seconds - now)
 
-        hits.append(now)
-        self._evict(now)
-        return None
+            hits.append(now)
+            self._evict(now)
+            return None
 
     def _evict(self, now: float) -> None:
-        """Make room, losing as little enforcement as possible.
+        """Make room, losing as little enforcement as possible. Call holding
+        the lock: it both reads and deletes while iterating `_hits`.
 
         Plain LRU would be wrong here: the key nearest its limit is the one
         whose count matters most, and dropping it hands that caller a free
@@ -83,7 +94,8 @@ class SlidingWindowLimiter:
 
     def reset(self) -> None:
         """Forget every key. For tests, and for nothing else."""
-        self._hits.clear()
+        with self._lock:
+            self._hits.clear()
 
     @property
     def tracked_keys(self) -> int:
