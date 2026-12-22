@@ -142,11 +142,12 @@ def forwarded_entries(request: Request) -> list[str]:
     return [part.strip() for part in header.split(",") if part.strip()]
 
 
-# The hops uvicorn is told to skip when it resolves the caller from
-# X-Forwarded-For. Ranges, not a count: measured, Render appends three entries
-# today, and a count would break silently on the day it appends four. Kept here
-# rather than only in the Dockerfile so one test can hold the two in step.
-TRUSTED_PROXY_HOPS = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+# What the hops the platform appends look like, measured on Render: its
+# outermost proxy records the caller, then a public address of its own, then a
+# private one. Checked at runtime so the day that changes is a warning in the
+# log rather than a rate limit that quietly stops working -- which is how the
+# first three readings of this header failed.
+PROXY_HOP_KINDS = ("public", "private")
 
 
 def _addr_kind(host: str | None) -> str:
@@ -190,26 +191,56 @@ def client_addr_kind(request: Request) -> str:
     return _addr_kind(request.client.host if request.client else None)
 
 
-def client_ip(request: Request) -> str:
-    """Who to count a request against: the address of the connection.
+def client_ip(request: Request, *, proxy_hops: int) -> str:
+    """Who to count a request against.
 
-    No X-Forwarded-For parsing here any more. Uvicorn runs its own
-    ProxyHeadersMiddleware, which walks that header from the right, skips every
-    entry that is a trusted proxy, and takes the first one that is not -- the
-    caller. Run with `--forwarded-allow-ips` naming the private ranges (see the
-    Dockerfile) it resolves the caller behind Render's hops, and a forged entry
-    cannot win because a caller's own value is always to the *left* of the
-    address the outermost proxy wrote.
+    `proxy_hops` is how many entries the platform appends *after* the caller's
+    own address. Measured on Render: X-Forwarded-For arrives as
+    `[<anything the caller wrote>, caller, public hop, private hop]`, so two
+    trailing entries are skipped and the caller is `entries[-3]`.
 
-    Two readings of the header were written here first and both were wrong in
-    production: the first entry (which a caller can simply write) and the last
-    (an internal hop that changes per request). Measuring showed Render appends
-    three entries today -- so a fixed index would work until the day it does
-    not, silently. Matching proxies by identity rather than counting them is
-    what makes this survive that day, and uvicorn already does it.
+    Counting positions is a weak rule, and it is used here only because no
+    stronger one exists on this platform. Three stronger-looking readings were
+    tried first and all three were wrong in production:
 
-    `client_addr_kind` in the request log is the check that it is working: a
-    "private" address there means uvicorn did not resolve the caller and every
-    visitor is being counted as the same proxy.
+    * the first entry -- which the caller simply writes, so anyone could reset
+      their own limit with one header;
+    * the last -- an internal hop that changes per request, which removed the
+      limit and sometimes refused an honest visitor instead;
+    * uvicorn's own middleware, which skips trailing entries that fall in
+      trusted address ranges. Render's hops cannot be told apart that way: one
+      of them is a public address, so the walk stops on the proxy rather than
+      on the caller.
+
+    Because this rule is weak, it is not what protects the instance; the global
+    limit beside it is. This one keeps one caller from spending everyone
+    else's budget, and a caller who pads the header to shift their position
+    escapes only that, not the global cap.
+
+    With `proxy_hops` 0, or a header shorter than the hops it promises, the
+    connection address is used instead -- right for running without a proxy,
+    and the safe answer when the header is not the shape it should be.
     """
+    entries = forwarded_entries(request)
+    if proxy_hops > 0 and len(entries) > proxy_hops:
+        return entries[-(proxy_hops + 1)]
     return request.client.host if request.client else "unknown"
+
+
+def unexpected_proxy_shape(request: Request, *, proxy_hops: int) -> str | None:
+    """The forwarded shape, when the platform's hops are not as measured.
+
+    Returns None while the trailing hops look like `PROXY_HOP_KINDS`. Anything
+    else means `client_ip` is now counting the wrong entry, and the caller is
+    whatever happens to sit at that index.
+
+    Only the platform that was measured can be checked: with any other hop
+    count there is no recorded shape to compare against, and inventing one
+    would report every honest deployment.
+    """
+    if proxy_hops != len(PROXY_HOP_KINDS):
+        return None
+    kinds = [_addr_kind(entry) for entry in forwarded_entries(request)]
+    if len(kinds) > proxy_hops and tuple(kinds[-proxy_hops:]) == PROXY_HOP_KINDS:
+        return None
+    return ",".join(kinds)

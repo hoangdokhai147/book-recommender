@@ -39,8 +39,21 @@ class Settings(BaseSettings):
     # Searching costs an embedding plus a vector scan over every book, which is
     # the only expensive thing this app does; the plain reads are cheap enough
     # that limiting them would only inconvenience real visitors.
+    # Two limits, because neither alone does the job. The per-caller one is
+    # fair but only as reliable as the caller's address, which behind a proxy
+    # that appends to X-Forwarded-For can be shifted by the caller. The global
+    # one cannot be shifted by anyone: it is what actually keeps the instance
+    # standing, and it is sized well above what real traffic needs.
     SEARCH_RATE_LIMIT: int = 15
+    SEARCH_RATE_LIMIT_GLOBAL: int = 60
     SEARCH_RATE_WINDOW_SECONDS: float = 60.0
+
+    # How many entries the platform appends to X-Forwarded-For after the
+    # caller's own address. 0 means no proxy, i.e. use the connection address
+    # -- right for local runs and tests. The Dockerfile sets the value measured
+    # on Render; see client_ip() for why a count, and why it is only the weaker
+    # of the two limits that depends on it.
+    PROXY_HOPS: int = 0
 
     @property
     def session_https_only(self) -> bool:

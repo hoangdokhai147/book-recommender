@@ -38,13 +38,12 @@ USER appuser
 
 EXPOSE 8000
 
-# --forwarded-allow-ips: this image only ever runs behind a proxy. Uvicorn's
-# ProxyHeadersMiddleware walks X-Forwarded-For from the right, skips the hops
-# named here, and takes the first entry that is not one of them -- the caller.
-# Naming the private ranges rather than a hop count is what keeps it correct
-# when the platform adds a hop: measured, Render appends three entries today.
-# A forged entry cannot win, because a caller's own value is always to the left
-# of the address the outermost proxy wrote.
-ENV FORWARDED_ALLOW_IPS="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+# How many entries Render appends to X-Forwarded-For after the caller's own
+# address, measured twice against the running service: the header arrives as
+# [caller, public hop, private hop]. Set in the image because it describes the
+# platform this image is deployed to, not the code; a local run of the image
+# without a proxy in front should override it to 0. If Render ever appends a
+# different number, the log says so -- see unexpected_proxy_shape().
+ENV PROXY_HOPS=2
 
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --no-access-log --log-level warning"]

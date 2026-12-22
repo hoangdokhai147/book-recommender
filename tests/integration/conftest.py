@@ -15,7 +15,8 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.api.dependency import (
-    _search_limiter,  # the app's own instance
+    _caller_limiter,  # the app's own instances
+    _global_limiter,
     get_db,
     get_embedder,
     get_oauth,
@@ -180,13 +181,16 @@ def count_queries(migrated):
 def fresh_rate_limit():
     """Give each test the whole search budget.
 
-    The limiter is one object for the process (it guards one instance), so
-    without this the tests would spend each other's budget and fail in whatever
-    order they happened to run. Tests that care about the limit set their own.
+    The limiters are one object each for the process (they guard one
+    instance), so without this the tests would spend each other's budget and
+    fail in whatever order they happened to run. Tests that care about a limit
+    set their own.
     """
-    _search_limiter.reset()
+    _caller_limiter.reset()
+    _global_limiter.reset()
     yield
-    _search_limiter.reset()
+    _caller_limiter.reset()
+    _global_limiter.reset()
 
 
 @pytest.fixture
