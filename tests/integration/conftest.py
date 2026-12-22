@@ -1,7 +1,7 @@
 """Fixtures for tests that need the real Postgres database (marker `db`, DEC-12)."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.api.dependency import get_db, get_embedder, get_oauth
 from backend.core.config import settings
+from backend.core.oauth import GoogleIdentity
 from backend.main import app
 from tests.doubles import FakeEmbedder, FakeGoogleOAuth
 
@@ -117,6 +118,32 @@ def client(migrated, embedder, oauth) -> Iterator[TestClient]:
     app.dependency_overrides[get_oauth] = lambda: oauth
     yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def sign_in(
+    client: TestClient, oauth: FakeGoogleOAuth
+) -> Callable[[GoogleIdentity | None], TestClient]:
+    """Return a factory that signs in as a given identity with its own cookie jar."""
+    # `client` is requested for its side effect: it installs and tears down
+    # app.dependency_overrides (get_db, get_embedder, get_oauth).
+
+    def _sign_in(identity: GoogleIdentity | None = None) -> TestClient:
+        browser = TestClient(app, raise_server_exceptions=False)
+        if identity is not None:
+            app.dependency_overrides[get_oauth] = lambda: FakeGoogleOAuth(identity)
+        try:
+            login = browser.get("/auth/google/login", follow_redirects=False)
+            state = login.headers["location"].split("state=")[1]
+            browser.get(
+                f"/auth/google/callback?code=the-code&state={state}",
+                follow_redirects=False,
+            )
+        finally:
+            app.dependency_overrides[get_oauth] = lambda: oauth
+        return browser
+
+    return _sign_in
 
 
 @pytest.fixture

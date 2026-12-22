@@ -9,7 +9,15 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.routing import iter_route_contexts
 from starlette.middleware.sessions import SessionMiddleware
 
-from backend.api.endpoints import auth, books, categories, health, recommendations
+from backend.api.endpoints import (
+    auth,
+    books,
+    categories,
+    favorites,
+    health,
+    me,
+    recommendations,
+)
 from backend.core.config import settings
 from backend.core.logging import configure_logging
 from backend.ml.embedder import FastEmbedEmbedder
@@ -65,6 +73,8 @@ add_session_middleware(app)
 
 app.include_router(health.router, tags=["health"])
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
+app.include_router(me.router, prefix="/me", tags=["me"])
+app.include_router(favorites.router, prefix="/favorites", tags=["favorites"])
 app.include_router(categories.router, prefix="/categories", tags=["categories"])
 app.include_router(books.router, prefix="/books", tags=["books"])
 app.include_router(
