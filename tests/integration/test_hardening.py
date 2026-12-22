@@ -5,9 +5,12 @@ the CSRF check refuses what it should and lets through what it must, and that
 the rate limit guards the expensive path and only that path.
 """
 
+import logging
+
 import pytest
 
-from backend.api.dependency import _search_limiter
+from backend.api.dependency import _caller_limiter, _global_limiter, _reported_shapes
+from backend.core.config import settings
 from backend.core.oauth import GoogleIdentity
 from backend.core.security import CONTENT_SECURITY_POLICY
 
@@ -144,7 +147,7 @@ def test_the_json_api_is_not_asked_for_a_token(sign_in, db_session):
 
 
 def test_searches_are_refused_once_the_window_is_full(client, monkeypatch):
-    monkeypatch.setattr(_search_limiter, "limit", 2)
+    monkeypatch.setattr(_caller_limiter, "limit", 2)
 
     assert client.get("/api/recommendations", params={"q": "sea"}).status_code == 200
     assert client.get("/api/recommendations", params={"q": "sea"}).status_code == 200
@@ -156,7 +159,7 @@ def test_searches_are_refused_once_the_window_is_full(client, monkeypatch):
 
 def test_the_page_and_the_api_spend_one_budget(client, monkeypatch):
     """Otherwise the cheaper-looking door is the one an abuser uses."""
-    monkeypatch.setattr(_search_limiter, "limit", 2)
+    monkeypatch.setattr(_caller_limiter, "limit", 2)
 
     assert client.get("/", params={"q": "sea"}).status_code == 200
     assert client.get("/api/recommendations", params={"q": "sea"}).status_code == 200
@@ -166,7 +169,7 @@ def test_the_page_and_the_api_spend_one_budget(client, monkeypatch):
 
 def test_reading_the_search_page_without_searching_costs_nothing(client, monkeypatch):
     """Refreshing the home page must not lock a visitor out of searching."""
-    monkeypatch.setattr(_search_limiter, "limit", 2)
+    monkeypatch.setattr(_caller_limiter, "limit", 2)
     for _ in range(5):
         assert client.get("/").status_code == 200
 
@@ -174,7 +177,7 @@ def test_reading_the_search_page_without_searching_costs_nothing(client, monkeyp
 
 
 def test_the_cheap_reads_are_not_limited(client, monkeypatch):
-    monkeypatch.setattr(_search_limiter, "limit", 1)
+    monkeypatch.setattr(_caller_limiter, "limit", 1)
     client.get("/api/recommendations", params={"q": "sea"})
 
     for _ in range(4):
@@ -182,9 +185,112 @@ def test_the_cheap_reads_are_not_limited(client, monkeypatch):
         assert client.get("/api/categories").status_code == 200
 
 
-def test_the_configured_limit_is_the_one_in_force(client):
+def test_the_configured_limits_are_the_ones_in_force(client):
     """A limiter built from a stale default would pass every test above."""
-    from backend.core.config import settings
+    assert _caller_limiter.limit == settings.SEARCH_RATE_LIMIT
+    assert _caller_limiter.window_seconds == settings.SEARCH_RATE_WINDOW_SECONDS
+    assert _global_limiter.limit == settings.SEARCH_RATE_LIMIT_GLOBAL
+    assert _global_limiter.window_seconds == settings.SEARCH_RATE_WINDOW_SECONDS
 
-    assert _search_limiter.limit == settings.SEARCH_RATE_LIMIT
-    assert _search_limiter.window_seconds == settings.SEARCH_RATE_WINDOW_SECONDS
+
+def search_as(client, caller: str, padding: str = ""):
+    """A search arriving the way Render delivers one, from a chosen caller.
+
+    `padding` is whatever the caller wrote into the header themselves, which
+    Render keeps and appends to.
+    """
+    chain = f"{padding}{caller}, 1.1.1.1, 10.0.0.1"
+    return client.get(
+        "/api/recommendations",
+        params={"q": "sea"},
+        headers={"X-Forwarded-For": chain},
+    )
+
+
+@pytest.fixture
+def behind_render(monkeypatch):
+    """Count callers the way the deployed image does."""
+    monkeypatch.setattr(settings, "PROXY_HOPS", 2)
+
+
+def test_each_caller_behind_the_proxy_gets_their_own_budget(
+    client, behind_render, monkeypatch
+):
+    monkeypatch.setattr(_caller_limiter, "limit", 2)
+
+    assert search_as(client, "8.8.8.8").status_code == 200
+    assert search_as(client, "8.8.8.8").status_code == 200
+    assert search_as(client, "8.8.8.8").status_code == 429
+    # A different visitor is not refused for what the first one spent.
+    assert search_as(client, "1.0.0.9").status_code == 200
+
+
+def test_padding_the_header_does_not_buy_a_fresh_budget(
+    client, behind_render, monkeypatch
+):
+    """The first two attempts at this header were bypassable exactly here: a
+    caller wrote one entry and got their limit back."""
+    monkeypatch.setattr(_caller_limiter, "limit", 2)
+    assert search_as(client, "8.8.8.8").status_code == 200
+    assert search_as(client, "8.8.8.8").status_code == 200
+
+    assert search_as(client, "8.8.8.8", padding="9.9.9.9, ").status_code == 429
+    assert search_as(client, "8.8.8.8", padding="9.9.9.9, 7.7.7.7, ").status_code == 429
+
+
+def test_the_global_limit_refuses_what_the_per_caller_one_allows(
+    client, behind_render, monkeypatch
+):
+    """The layer that does not depend on reading the header: enough distinct
+    callers, each within their own budget, still cannot exhaust the instance."""
+    monkeypatch.setattr(_caller_limiter, "limit", 5)
+    monkeypatch.setattr(_global_limiter, "limit", 2)
+
+    assert search_as(client, "8.8.8.8").status_code == 200
+    assert search_as(client, "1.0.0.9").status_code == 200
+
+    refused = search_as(client, "2.2.2.2")
+    assert refused.status_code == 429
+    assert int(refused.headers["retry-after"]) >= 1
+
+
+def test_a_caller_over_their_own_limit_does_not_spend_the_global_budget(
+    client, behind_render, monkeypatch
+):
+    """Order matters: were the global budget charged first, one noisy caller
+    would lock everyone out with requests that are refused anyway."""
+    monkeypatch.setattr(_caller_limiter, "limit", 1)
+    monkeypatch.setattr(_global_limiter, "limit", 3)
+
+    assert search_as(client, "8.8.8.8").status_code == 200
+    for _ in range(5):
+        assert search_as(client, "8.8.8.8").status_code == 429
+
+    assert search_as(client, "1.0.0.9").status_code == 200
+    assert search_as(client, "2.2.2.2").status_code == 200
+
+
+def test_a_changed_proxy_chain_is_reported_once(client, behind_render, caplog):
+    """The per-caller layer rests on a measured hop count. If that stops
+    holding it must say so, and not once per request."""
+    _reported_shapes.clear()
+    with caplog.at_level(logging.WARNING, logger="backend.rate_limit"):
+        for _ in range(3):
+            client.get(
+                "/api/recommendations",
+                params={"q": "sea"},
+                headers={"X-Forwarded-For": "8.8.8.8, 1.1.1.1, 10.0.0.1, 10.0.0.2"},
+            )
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].xff_shape == "public,public,private,private"
+
+
+def test_the_chain_production_sends_is_not_reported(client, behind_render, caplog):
+    """Otherwise the warning is noise and nobody reads the next one."""
+    _reported_shapes.clear()
+    with caplog.at_level(logging.WARNING, logger="backend.rate_limit"):
+        assert search_as(client, "8.8.8.8").status_code == 200
+
+    assert [r for r in caplog.records if r.levelno == logging.WARNING] == []

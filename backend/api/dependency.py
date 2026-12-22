@@ -1,3 +1,4 @@
+import logging
 import math
 import time
 from collections.abc import Iterator
@@ -9,10 +10,12 @@ from sqlalchemy.orm import Session
 from backend.core.config import settings
 from backend.core.oauth import GoogleOAuth, OAuthClient
 from backend.core.rate_limit import SlidingWindowLimiter
-from backend.core.security import client_ip
+from backend.core.security import client_ip, unexpected_proxy_shape
 from backend.db.session import SessionLocal
 from backend.ml.embedder import Embedder
 from backend.models import User
+
+logger = logging.getLogger("backend.rate_limit")
 
 SESSION_USER_KEY = "user_id"
 
@@ -65,22 +68,58 @@ def require_user(
     return user
 
 
-_search_limiter = SlidingWindowLimiter(
+# Per caller: fairness, so one visitor cannot spend everyone else's budget.
+_caller_limiter = SlidingWindowLimiter(
     limit=settings.SEARCH_RATE_LIMIT,
     window_seconds=settings.SEARCH_RATE_WINDOW_SECONDS,
 )
+# For the instance as a whole: the limit that actually protects it, because it
+# needs nothing from the request to be correct. One key, so one budget.
+_global_limiter = SlidingWindowLimiter(
+    limit=settings.SEARCH_RATE_LIMIT_GLOBAL,
+    window_seconds=settings.SEARCH_RATE_WINDOW_SECONDS,
+    max_keys=1,
+)
+_GLOBAL_KEY = "all"
+
+# Shapes already reported. Bounded, and small: there are only a few kinds of
+# address, so this cannot grow with traffic. Without it a changed proxy chain
+# would write one warning per search.
+_reported_shapes: set[str] = set()
+
+
+def _warn_once(shape: str) -> None:
+    if shape in _reported_shapes:
+        return
+    if len(_reported_shapes) < 10:
+        _reported_shapes.add(shape)
+    logger.warning(
+        "forwarded header is not the shape the per-caller limit assumes",
+        extra={"xff_shape": shape, "proxy_hops": settings.PROXY_HOPS},
+    )
 
 
 def enforce_search_limit(request: Request) -> None:
-    """Refuse a search this address has already asked for too often.
+    """Refuse a search when the caller, or the instance, has had enough.
 
     Called from the handlers rather than declared as a route dependency: the
     search page answers plain visits too, and a dependency would count those
     against the same budget -- refreshing the home page would get a visitor
     locked out of a search they never ran. This way the limit sits exactly
     where the cost is.
+
+    The caller's budget is checked first, so a caller who is already over it
+    cannot spend the global budget on requests that are refused anyway.
     """
-    retry_after = _search_limiter.hit(client_ip(request), time.monotonic())
+    shape = unexpected_proxy_shape(request, proxy_hops=settings.PROXY_HOPS)
+    if shape is not None:
+        _warn_once(shape)
+
+    now = time.monotonic()
+    caller = client_ip(request, proxy_hops=settings.PROXY_HOPS)
+    retry_after = _caller_limiter.hit(caller, now) or _global_limiter.hit(
+        _GLOBAL_KEY, now
+    )
     if retry_after is None:
         return
     raise HTTPException(
