@@ -6,6 +6,7 @@ forms. The JSON API under /api is reached only by our own same-origin fetch and
 leans on the session cookie's SameSite=Lax instead.
 """
 
+import ipaddress
 import secrets
 
 from fastapi import HTTPException, Request, status
@@ -130,6 +131,42 @@ async def verify_csrf(request: Request) -> None:
         )
 
 
+def forwarded_entries(request: Request) -> list[str]:
+    """The X-Forwarded-For entries, in the order the header lists them.
+
+    Shared by `client_ip` and the request log on purpose: a count in the log
+    that was parsed differently from the value being counted would be worse
+    than no count at all.
+    """
+    header = request.headers.get("x-forwarded-for", "")
+    return [part.strip() for part in header.split(",") if part.strip()]
+
+
+def client_addr_kind(request: Request) -> str:
+    """Whether the socket address is a public or a private one.
+
+    This is the measurement that decides how the caller should be identified at
+    all. Uvicorn runs its own ProxyHeadersMiddleware, on by default, which
+    rewrites the socket address from X-Forwarded-For when the peer is in
+    `--forwarded-allow-ips` (default `127.0.0.1`). So:
+
+    * "public" means uvicorn already resolved the caller and
+      `request.client.host` is the address to use -- no header parsing needed,
+      and none of the guesswork about hop counts.
+    * "private" means it did not, and the socket address is an internal proxy
+      shared by every visitor.
+
+    An address, not a kind, is what would be personal data; this is one word.
+    """
+    host = request.client.host if request.client else None
+    if not host:
+        return "unknown"
+    try:
+        return "private" if ipaddress.ip_address(host).is_private else "public"
+    except ValueError:
+        return "unknown"
+
+
 def client_ip(request: Request, *, trust_proxy: bool) -> str:
     """Who to count a request against.
 
@@ -150,8 +187,7 @@ def client_ip(request: Request, *, trust_proxy: bool) -> str:
     nothing in the header but what the caller wrote.
     """
     if trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+        entries = forwarded_entries(request)
         if entries:
             return entries[-1]
     return request.client.host if request.client else "unknown"

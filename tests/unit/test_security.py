@@ -6,7 +6,9 @@ from fastapi import Request
 from backend.core.security import (
     CONTENT_SECURITY_POLICY,
     STRICT_TRANSPORT_SECURITY,
+    client_addr_kind,
     client_ip,
+    forwarded_entries,
     security_headers,
 )
 
@@ -51,6 +53,57 @@ def test_the_policy_allows_covers_and_nothing_inline():
 def request_with(*, client: tuple[str, int] | None, forwarded: str | None) -> Request:
     headers_ = [(b"x-forwarded-for", forwarded.encode())] if forwarded else []
     return Request({"type": "http", "headers": headers_, "client": client})
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        (None, []),
+        ("", []),
+        (" , ,", []),
+        ("203.0.113.7", ["203.0.113.7"]),
+        ("203.0.113.7, 10.0.0.1", ["203.0.113.7", "10.0.0.1"]),
+        ("  203.0.113.7 ,10.0.0.1  ", ["203.0.113.7", "10.0.0.1"]),
+    ],
+    ids=["absent", "empty", "separators-only", "one", "two", "padded"],
+)
+def test_the_forwarded_entries_are_read_in_order(header, expected):
+    """What the log counts and what the limit keys on come from this one
+    function, so the count can never describe a different header."""
+    assert forwarded_entries(request_with(client=None, forwarded=header)) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("8.8.8.8", "public"),
+        ("1.1.1.1", "public"),
+        ("2606:4700::1111", "public"),
+        ("10.0.0.1", "private"),
+        ("127.0.0.1", "private"),
+        ("192.168.1.4", "private"),
+        ("172.16.0.1", "private"),
+        ("fd00::1", "private"),
+        # The documentation ranges this suite uses elsewhere are not routable
+        # either, so they are not a real caller's address: Python agrees.
+        ("203.0.113.7", "private"),
+        ("not-an-ip", "unknown"),
+    ],
+)
+def test_the_socket_address_is_reported_as_public_or_private(host, expected):
+    """ "public" means uvicorn's own proxy middleware already resolved the
+    caller, and the header does not need parsing at all."""
+    assert client_addr_kind(request_with(client=(host, 1), forwarded=None)) == expected
+
+
+def test_a_request_with_no_socket_address_is_unknown():
+    assert client_addr_kind(request_with(client=None, forwarded=None)) == "unknown"
+
+
+def test_the_kind_never_reveals_the_address():
+    kind = client_addr_kind(request_with(client=("8.8.8.8", 1), forwarded=None))
+
+    assert "8.8.8.8" not in kind
 
 
 def test_the_socket_address_is_used_when_no_proxy_is_trusted():
