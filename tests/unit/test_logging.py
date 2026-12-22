@@ -18,7 +18,7 @@ def test_json_formatter_includes_standard_and_extra_fields():
         None,
     )
     record.method = "GET"
-    record.route = "/books/{book_id}"
+    record.route = "/api/books/{book_id}"
     record.status = 200
     record.duration_ms = 1.25
 
@@ -28,7 +28,7 @@ def test_json_formatter_includes_standard_and_extra_fields():
     assert formatted["logger"] == "backend.request"
     assert formatted["message"] == "request complete"
     assert formatted["method"] == "GET"
-    assert formatted["route"] == "/books/{book_id}"
+    assert formatted["route"] == "/api/books/{book_id}"
     assert formatted["status"] == 200
     assert formatted["duration_ms"] == 1.25
     assert "time" in formatted

@@ -43,11 +43,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     yield
 
 
+API_PREFIX = "/api"
+
 app = FastAPI(
     lifespan=lifespan,
     title=settings.PROJECT_NAME,
-    description="Read-only API over the book catalog.",
-    version="0.2.0",
+    description="Read-only API over the book catalog, plus each visitor's own data.",
+    version="0.3.0",
+    docs_url=f"{API_PREFIX}/docs",
+    redoc_url=f"{API_PREFIX}/redoc",
+    openapi_url=f"{API_PREFIX}/openapi.json",
+    swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
 )
 
 
@@ -73,12 +79,18 @@ add_session_middleware(app)
 
 app.include_router(health.router, tags=["health"])
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
-app.include_router(me.router, prefix="/me", tags=["me"])
-app.include_router(favorites.router, prefix="/favorites", tags=["favorites"])
-app.include_router(categories.router, prefix="/categories", tags=["categories"])
-app.include_router(books.router, prefix="/books", tags=["books"])
+app.include_router(me.router, prefix=f"{API_PREFIX}/me", tags=["me"])
 app.include_router(
-    recommendations.router, prefix="/recommendations", tags=["recommendations"]
+    favorites.router, prefix=f"{API_PREFIX}/favorites", tags=["favorites"]
+)
+app.include_router(
+    categories.router, prefix=f"{API_PREFIX}/categories", tags=["categories"]
+)
+app.include_router(books.router, prefix=f"{API_PREFIX}/books", tags=["books"])
+app.include_router(
+    recommendations.router,
+    prefix=f"{API_PREFIX}/recommendations",
+    tags=["recommendations"],
 )
 
 
@@ -135,4 +147,4 @@ def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
 
 @app.get("/", include_in_schema=False)
 def root() -> RedirectResponse:
-    return RedirectResponse("/docs")
+    return RedirectResponse(f"{API_PREFIX}/docs")

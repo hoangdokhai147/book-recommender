@@ -6,7 +6,7 @@ HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 
 # What the pipeline owns (CSV -> seed -> embed). Everything else the API serves
 # is user data, which the API is allowed to write (Phase 5).
-CATALOG_PREFIXES = ("/books", "/categories", "/recommendations")
+CATALOG_PREFIXES = ("/api/books", "/api/categories", "/api/recommendations")
 
 
 def write_operations() -> list[str]:

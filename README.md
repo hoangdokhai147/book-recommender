@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangdokhai147/book-recommender/actions/workflows/ci.yml)
 
-**Live demo:** https://book-recommender-wy1i.onrender.com/docs — on a free tier, so the first request after an idle period takes a few seconds to warm up.
+**Live demo:** https://book-recommender-wy1i.onrender.com — on a free tier, so the first request after an idle period takes a few seconds to warm up.
 
 A Semantic Book Recommender System that uses advanced Natural Language Processing (NLP) to find books based on plot, meaning, and emotional tone rather than just keywords. It is a `FastAPI` backend on PostgreSQL with `pgvector`. It started as a local Gradio + ChromaDB prototype, kept at the git tag `prototype-final`.
 
@@ -61,18 +61,20 @@ To start over from an empty database: `docker compose down -v && make bootstrap`
 
 ## Usage
 
-- **Backend API:** `make api`, then open `http://127.0.0.1:8000/docs` for the interactive docs.
+- **Backend API:** `make api`, then open `http://127.0.0.1:8000/api/docs` for the interactive docs.
 
-    The API is read-only: the catalog is written only by the pipeline (`make seed`, `make embed`), so a fix to the data goes into the source CSV and is reproduced by re-running it.
+    The JSON API lives under `/api`; `/auth` and `/health` stay at the root, the first because its redirect URI is registered with Google and the second because the uptime monitor pings it.
+
+    The catalog is read-only: it is written only by the pipeline (`make seed`, `make embed`), so a fix to the data goes into the source CSV and is reproduced by re-running it.
 
     | Endpoint | Description |
     |---|---|
     | `GET /health` | `200 {"status": "ok"}`, or `503` when the database is unreachable |
-    | `GET /categories` | All categories with their `book_count` |
-    | `GET /books` | Paginated list: `limit` (1–100, default 20), `offset`, `category_id`, `q` (case-insensitive title search). Returns `{items, total, limit, offset}`, ordered by title |
-    | `GET /books/{id}` | Book detail: authors in order, category, description, emotion scores (`null` if not computed) |
-    | `GET /recommendations` | `q` (1–500 characters, required), `category_id`, `tone` (`Happy`, `Surprising`, `Angry`, `Suspenseful`, `Sad`), `limit` (1–50, default 16). Returns `[{book, similarity, score}]`, best first. `similarity` is the cosine similarity; `score` ranks within this result only |
-    | `GET /books/{id}/similar` | `limit` (1–50, default 8). Books closest to this book's stored embedding, itself excluded: `[{book, similarity}]`. `404` if the book or its embedding is missing |
+    | `GET /api/categories` | All categories with their `book_count` |
+    | `GET /api/books` | Paginated list: `limit` (1–100, default 20), `offset`, `category_id`, `q` (case-insensitive title search). Returns `{items, total, limit, offset}`, ordered by title |
+    | `GET /api/books/{id}` | Book detail: authors in order, category, description, emotion scores (`null` if not computed) |
+    | `GET /api/recommendations` | `q` (1–500 characters, required), `category_id`, `tone` (`Happy`, `Surprising`, `Angry`, `Suspenseful`, `Sad`), `limit` (1–50, default 16). Returns `[{book, similarity, score}]`, best first. `similarity` is the cosine similarity; `score` ranks within this result only |
+    | `GET /api/books/{id}/similar` | `limit` (1–50, default 8). Books closest to this book's stored embedding, itself excluded: `[{book, similarity}]`. `404` if the book or its embedding is missing |
 
     Errors use FastAPI's `{"detail": ...}` shape: `404` for an unknown book, `422` for invalid parameters, `500` without internal details.
 
@@ -114,8 +116,8 @@ Measured from Vietnam (client-side, so network to Singapore is included):
 
 | Endpoint | p50 | p95 |
 |---|---|---|
-| `/recommendations` (embeds the query) | ~1.1 s | ~1.5 s |
-| `/books`, `/books/{id}/similar` (no embedding) | ~250–290 ms | ~450–780 ms |
+| `/api/recommendations` (embeds the query) | ~1.1 s | ~1.5 s |
+| `/api/books`, `/api/books/{id}/similar` (no embedding) | ~250–290 ms | ~450–780 ms |
 | Cold start (first request after the database sleeps) | ~3 s | — |
 
 On 0.1 CPU the query embedding is the bottleneck (~1 s); the database and re-ranking are a small fraction. Concurrent `/recommendations` requests queue on the single shared CPU, so under load latency grows roughly linearly. This is a demo sizing for ~100 users, not a throughput target; the fix when needed is a larger instance, not a code change.

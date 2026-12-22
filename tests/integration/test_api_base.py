@@ -75,7 +75,7 @@ def test_unexpected_error_is_json_500_without_internals(client):
 
     app.dependency_overrides[get_db] = broken_db
 
-    response = client.get("/categories")
+    response = client.get("/api/categories")
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
@@ -85,13 +85,13 @@ def test_unexpected_error_is_json_500_without_internals(client):
 def test_request_is_logged_once_with_route_template(client, caplog):
     caplog.set_level(logging.INFO, logger="backend.request")
 
-    response = client.get("/books/987654321")
+    response = client.get("/api/books/987654321")
 
     records = _request_records(caplog)
     assert response.status_code == 404
     assert len(records) == 1
     assert records[0].method == "GET"
-    assert records[0].route == "/books/{book_id}"
+    assert records[0].route == "/api/books/{book_id}"
     assert records[0].status == 404
     assert records[0].duration_ms >= 0
 
@@ -99,7 +99,7 @@ def test_request_is_logged_once_with_route_template(client, caplog):
 def test_request_log_does_not_include_query_string(client, caplog):
     caplog.set_level(logging.INFO, logger="backend.request")
 
-    response = client.get("/recommendations", params={"q": "secret-xyz"})
+    response = client.get("/api/recommendations", params={"q": "secret-xyz"})
 
     records = _request_records(caplog)
     assert response.status_code == 200
@@ -114,12 +114,12 @@ def test_request_error_is_logged_as_500_and_reraised(client, caplog):
     app.dependency_overrides[get_db] = broken_db
     caplog.set_level(logging.INFO, logger="backend.request")
 
-    response = client.get("/categories")
+    response = client.get("/api/categories")
 
     records = _request_records(caplog)
     assert response.status_code == 500
     assert len(records) == 1
-    assert records[0].route == "/categories"
+    assert records[0].route == "/api/categories"
     assert records[0].status == 500
 
 
@@ -141,12 +141,12 @@ def test_root_redirects_to_docs_and_logs_its_route(client, caplog):
 
     records = _request_records(caplog)
     assert response.status_code in (307, 308)
-    assert response.headers["location"] == "/docs"
+    assert response.headers["location"] == "/api/docs"
     assert len(records) == 1
     assert records[0].route == "/"
 
 
-@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+@pytest.mark.parametrize("path", ["/api/docs", "/api/redoc", "/api/openapi.json"])
 def test_documentation_routes_are_logged(client, caplog, path):
     caplog.set_level(logging.INFO, logger="backend.request")
 
@@ -164,7 +164,7 @@ def test_mount_does_not_break_request_logging(client, tmp_path):
     mounted_route = app.routes[-1]
 
     try:
-        response = client.get("/docs")
+        response = client.get("/api/docs")
     finally:
         app.router.routes.remove(mounted_route)
         route_paths.cache_clear()

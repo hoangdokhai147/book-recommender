@@ -27,10 +27,10 @@ USER_B = GoogleIdentity(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/me"),
-        ("GET", "/favorites"),
-        ("POST", "/favorites/1"),
-        ("DELETE", "/favorites/1"),
+        ("GET", "/api/me"),
+        ("GET", "/api/favorites"),
+        ("POST", "/api/favorites/1"),
+        ("DELETE", "/api/favorites/1"),
     ],
 )
 def test_anonymous_requests_return_401(client, method, path):
@@ -42,7 +42,7 @@ def test_anonymous_requests_return_401(client, method, path):
 def test_me_returns_signed_in_profile(sign_in):
     browser = sign_in(USER_A)
 
-    response = browser.get("/me")
+    response = browser.get("/api/me")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -61,11 +61,11 @@ def test_favorites_are_isolated_between_users(sign_in, db_session):
     client_a = sign_in(USER_A)
     client_b = sign_in(USER_B)
 
-    assert client_a.post(f"/favorites/{book_a.id}").status_code == 204
-    assert client_b.post(f"/favorites/{book_b.id}").status_code == 204
+    assert client_a.post(f"/api/favorites/{book_a.id}").status_code == 204
+    assert client_b.post(f"/api/favorites/{book_b.id}").status_code == 204
 
-    list_a = client_a.get("/favorites")
-    list_b = client_b.get("/favorites")
+    list_a = client_a.get("/api/favorites")
+    list_b = client_b.get("/api/favorites")
 
     assert list_a.status_code == 200
     assert list_a.json()["total"] == 1
@@ -83,12 +83,12 @@ def test_deleting_another_users_favorite_leaves_it_intact(sign_in, db_session):
 
     client_a = sign_in(USER_A)
     client_b = sign_in(USER_B)
-    assert client_b.post(f"/favorites/{book_b.id}").status_code == 204
+    assert client_b.post(f"/api/favorites/{book_b.id}").status_code == 204
 
-    delete_by_a = client_a.delete(f"/favorites/{book_b.id}")
+    delete_by_a = client_a.delete(f"/api/favorites/{book_b.id}")
     assert delete_by_a.status_code == 204
 
-    list_b = client_b.get("/favorites")
+    list_b = client_b.get("/api/favorites")
     assert list_b.json()["total"] == 1
     assert [item["id"] for item in list_b.json()["items"]] == [book_b.id]
 
@@ -107,8 +107,8 @@ def test_add_and_remove_favorites_are_idempotent_and_log_events_once(
 
     browser = sign_in(USER_A)
 
-    assert browser.post(f"/favorites/{book.id}").status_code == 204
-    assert browser.post(f"/favorites/{book.id}").status_code == 204
+    assert browser.post(f"/api/favorites/{book.id}").status_code == 204
+    assert browser.post(f"/api/favorites/{book.id}").status_code == 204
 
     added_events = db_session.scalars(
         select(Event).where(Event.event_type == EventType.FAVORITE_ADDED)
@@ -119,8 +119,8 @@ def test_add_and_remove_favorites_are_idempotent_and_log_events_once(
         {"book_id": book.id},
     )
 
-    assert browser.delete(f"/favorites/{book.id}").status_code == 204
-    assert browser.delete(f"/favorites/{book.id}").status_code == 204
+    assert browser.delete(f"/api/favorites/{book.id}").status_code == 204
+    assert browser.delete(f"/api/favorites/{book.id}").status_code == 204
 
     removed_events = db_session.scalars(
         select(Event).where(Event.event_type == EventType.FAVORITE_REMOVED)
@@ -130,13 +130,13 @@ def test_add_and_remove_favorites_are_idempotent_and_log_events_once(
         1,
         {"book_id": book.id},
     )
-    assert browser.get("/favorites").json()["total"] == 0
+    assert browser.get("/api/favorites").json()["total"] == 0
 
 
 def test_add_missing_book_returns_404(sign_in):
     browser = sign_in(USER_A)
 
-    response = browser.post("/favorites/999999")
+    response = browser.post("/api/favorites/999999")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Book not found"}
@@ -159,12 +159,12 @@ def test_favorites_query_count_is_constant_regardless_of_page_size(
 
     browser = sign_in(USER_A)
     for book in books:
-        assert browser.post(f"/favorites/{book.id}").status_code == 204
+        assert browser.post(f"/api/favorites/{book.id}").status_code == 204
 
     with count_queries() as sql_page_2:
-        resp_2 = browser.get("/favorites", params={"limit": 2, "offset": 0})
+        resp_2 = browser.get("/api/favorites", params={"limit": 2, "offset": 0})
     with count_queries() as sql_page_10:
-        resp_10 = browser.get("/favorites", params={"limit": 10, "offset": 0})
+        resp_10 = browser.get("/api/favorites", params={"limit": 10, "offset": 0})
 
     assert resp_2.status_code == 200
     assert resp_10.status_code == 200
@@ -177,10 +177,10 @@ def test_favorites_query_count_is_constant_regardless_of_page_size(
 def test_favorites_invalid_params_return_422(sign_in):
     browser = sign_in(USER_A)
 
-    assert browser.get("/favorites", params={"limit": 0}).status_code == 422
-    assert browser.get("/favorites", params={"limit": 101}).status_code == 422
-    assert browser.post("/favorites/2147483648").status_code == 422
-    assert browser.delete("/favorites/2147483648").status_code == 422
+    assert browser.get("/api/favorites", params={"limit": 0}).status_code == 422
+    assert browser.get("/api/favorites", params={"limit": 101}).status_code == 422
+    assert browser.post("/api/favorites/2147483648").status_code == 422
+    assert browser.delete("/api/favorites/2147483648").status_code == 422
 
 
 def test_favorites_are_ordered_newest_first_and_paginated(sign_in, db_session):
@@ -213,8 +213,8 @@ def test_favorites_are_ordered_newest_first_and_paginated(sign_in, db_session):
     )
     db_session.commit()
 
-    page_1 = browser.get("/favorites", params={"limit": 2, "offset": 0})
-    page_2 = browser.get("/favorites", params={"limit": 2, "offset": 2})
+    page_1 = browser.get("/api/favorites", params={"limit": 2, "offset": 0})
+    page_2 = browser.get("/api/favorites", params={"limit": 2, "offset": 2})
 
     assert page_1.status_code == 200
     assert page_1.json()["total"] == 3
