@@ -23,7 +23,7 @@ from backend.core.config import settings
 from backend.core.logging import configure_logging
 from backend.core.security import (
     client_addr_kind,
-    forwarded_entries,
+    forwarded_shape,
     security_headers,
     verify_csrf,
 )
@@ -176,13 +176,11 @@ async def log_request(request: Request, call_next):
                 "route": route_path,
                 "status": status_code,
                 "duration_ms": duration_ms,
-                # How many hops wrote to X-Forwarded-For -- a count, never the
-                # addresses, which are a visitor's personal data. The rate
-                # limit has to pick the caller out of that header, and twice
-                # now a guess about its shape has been wrong in production;
-                # this is the measurement. It stays because the number
-                # changing is exactly what would silently break the limit.
-                "xff_count": len(forwarded_entries(request)),
+                # The kinds of the X-Forwarded-For entries and of the socket
+                # address -- never the addresses themselves. Uvicorn resolves
+                # the caller from that header; "private" here means it did not,
+                # and every visitor is being counted as the same proxy.
+                "xff_shape": forwarded_shape(request),
                 "client_addr_kind": client_addr_kind(request),
             },
         )

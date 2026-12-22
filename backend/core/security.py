@@ -142,6 +142,35 @@ def forwarded_entries(request: Request) -> list[str]:
     return [part.strip() for part in header.split(",") if part.strip()]
 
 
+# The hops uvicorn is told to skip when it resolves the caller from
+# X-Forwarded-For. Ranges, not a count: measured, Render appends three entries
+# today, and a count would break silently on the day it appends four. Kept here
+# rather than only in the Dockerfile so one test can hold the two in step.
+TRUSTED_PROXY_HOPS = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+
+
+def _addr_kind(host: str | None) -> str:
+    """Classify one address without ever returning it."""
+    if not host:
+        return "unknown"
+    try:
+        return "private" if ipaddress.ip_address(host).is_private else "public"
+    except ValueError:
+        return "unknown"
+
+
+def forwarded_shape(request: Request) -> str:
+    """The kinds of the X-Forwarded-For entries, in order, e.g. "public,private".
+
+    Not the addresses: those are a visitor's personal data, and the kinds are
+    what the rate limit actually depends on. Render appends several hops, and
+    the caller is the first entry that is not one of them; if that structure
+    ever changes, this is the field that shows it before anyone notices the
+    limit misbehaving.
+    """
+    return ",".join(_addr_kind(entry) for entry in forwarded_entries(request))
+
+
 def client_addr_kind(request: Request) -> str:
     """Whether the socket address is a public or a private one.
 
@@ -158,36 +187,29 @@ def client_addr_kind(request: Request) -> str:
 
     An address, not a kind, is what would be personal data; this is one word.
     """
-    host = request.client.host if request.client else None
-    if not host:
-        return "unknown"
-    try:
-        return "private" if ipaddress.ip_address(host).is_private else "public"
-    except ValueError:
-        return "unknown"
+    return _addr_kind(request.client.host if request.client else None)
 
 
-def client_ip(request: Request, *, trust_proxy: bool) -> str:
-    """Who to count a request against.
+def client_ip(request: Request) -> str:
+    """Who to count a request against: the address of the connection.
 
-    With `trust_proxy`, the *last* X-Forwarded-For entry is used: a proxy
-    appends the address it received the request from, so that entry is the one
-    thing in the header the caller could not choose. Everything to its left was
-    sent by the caller and is worth nothing.
+    No X-Forwarded-For parsing here any more. Uvicorn runs its own
+    ProxyHeadersMiddleware, which walks that header from the right, skips every
+    entry that is a trusted proxy, and takes the first one that is not -- the
+    caller. Run with `--forwarded-allow-ips` naming the private ranges (see the
+    Dockerfile) it resolves the caller behind Render's hops, and a forged entry
+    cannot win because a caller's own value is always to the *left* of the
+    address the outermost proxy wrote.
 
-    This started out reading the first entry, which is what the header's own
-    documentation describes -- and production proved it wrong within minutes:
-    with the budget already spent, `curl -H 'X-Forwarded-For: 203.0.113.99'`
-    was served again, because Render appends to the header rather than
-    replacing it. Reading the first entry let anyone reset their own limit with
-    one header.
+    Two readings of the header were written here first and both were wrong in
+    production: the first entry (which a caller can simply write) and the last
+    (an internal hop that changes per request). Measuring showed Render appends
+    three entries today -- so a fixed index would work until the day it does
+    not, silently. Matching proxies by identity rather than counting them is
+    what makes this survive that day, and uvicorn already does it.
 
-    Assumes exactly one appending proxy, which is what a Render web service
-    has. Without such a proxy, `trust_proxy` must stay off: then there is
-    nothing in the header but what the caller wrote.
+    `client_addr_kind` in the request log is the check that it is working: a
+    "private" address there means uvicorn did not resolve the caller and every
+    visitor is being counted as the same proxy.
     """
-    if trust_proxy:
-        entries = forwarded_entries(request)
-        if entries:
-            return entries[-1]
     return request.client.host if request.client else "unknown"
