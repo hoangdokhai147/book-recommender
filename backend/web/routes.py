@@ -20,7 +20,7 @@ from backend.api.dependency import (
     get_db,
     get_embedder,
 )
-from backend.api.params import MAX_PG_INT, NO_NUL
+from backend.api.params import EMPTY_AS_NONE, MAX_PG_INT, NO_NUL, DbId
 from backend.core.security import csrf_token
 from backend.core.tones import Tone
 from backend.ml.embedder import Embedder
@@ -75,8 +75,15 @@ def search_page(
     db: Db,
     embedder: Annotated[Embedder, Depends(get_embedder)],
     q: Annotated[str | None, NO_NUL, Query(max_length=500)] = None,
-    category_id: int | None = Query(default=None, ge=1, le=MAX_PG_INT),
-    tone: Tone | None = None,
+    # EMPTY_AS_NONE: the filters arrive as `category_id=` and `tone=` when left
+    # on "Any ...", because that is what a GET form submits.
+    #
+    # DbId | None, not Query(ge=..., le=...): a constraint written on the
+    # parameter is applied to the whole union, and pydantic raises a TypeError
+    # -- a 500 -- when it meets None. DbId carries the bounds on the int alone,
+    # which is how the JSON endpoints already declare this parameter.
+    category_id: Annotated[DbId | None, EMPTY_AS_NONE, Query()] = None,
+    tone: Annotated[Tone | None, EMPTY_AS_NONE, Query()] = None,
 ):
     """The search form, and its results when there is a query."""
     query = (q or "").strip()
