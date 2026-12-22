@@ -84,6 +84,58 @@ def test_a_query_that_matches_nothing_says_so(client, db_session):
     assert "Nothing matched" in response.text
 
 
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"q": "sea", "category_id": "", "tone": "Happy"},
+        {"q": "sea", "category_id": "", "tone": ""},
+        {"q": "sea", "category_id": "1", "tone": ""},
+        {"q": "", "category_id": "", "tone": ""},
+    ],
+    ids=["any-category", "any-both", "any-tone", "nothing-filled-in"],
+)
+def test_the_form_submits_empty_filters_and_the_page_accepts_them(
+    client, catalog, params
+):
+    """A GET form submits every named control, so "Any category" arrives as
+    `category_id=`. Rejecting that as an unparseable integer broke searching
+    from the home page with the filters left alone -- which is the common case,
+    and the one no curl in the test suite had sent."""
+    response = client.get("/", params=params)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"category_id": "0"},
+        {"category_id": "-1"},
+        {"category_id": "2147483648"},
+        {"category_id": "abc"},
+        {"category_id": "1.5"},
+        {"tone": "Nonsense"},
+    ],
+    ids=["zero", "negative", "over-int32", "not-a-number", "fractional", "bad-tone"],
+)
+def test_a_filter_that_is_wrong_rather_than_empty_is_still_refused(client, params):
+    """Accepting "" must not slide into accepting anything: an id of 0 or one
+    past INTEGER would otherwise reach Postgres and come back as a 500."""
+    response = client.get("/", params={"q": "sea", **params})
+
+    assert response.status_code == 422
+
+
+def test_the_json_api_still_refuses_an_empty_filter(client):
+    """Deliberately unlike the page: no form posts to the API, so
+    `category_id=` there is a caller's bug and worth saying so."""
+    response = client.get(
+        "/api/recommendations", params={"q": "sea", "category_id": ""}
+    )
+
+    assert response.status_code == 422
+
+
 def test_the_search_page_refuses_a_nul_byte(client):
     """Same rule as the API: the page shares the validated parameter type."""
     assert client.get("/", params={"q": "a\x00b"}).status_code == 422
