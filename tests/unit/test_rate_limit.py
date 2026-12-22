@@ -1,5 +1,9 @@
 """The sliding window itself, with time passed in rather than slept through."""
 
+import threading
+import time
+from collections import OrderedDict, deque
+
 import pytest
 
 from backend.core.rate_limit import SlidingWindowLimiter
@@ -99,3 +103,50 @@ def test_reset_forgets_everything():
 
     assert rl.hit("a", 0.0) is None
     assert rl.tracked_keys == 1
+
+
+class PausingHits(deque):
+    """One key's hit history, made to pause at `hit`'s decision point.
+
+    `hit` decides with `len(hits) >= self.limit` and then appends. Pausing
+    inside `__len__` holds every thread at exactly that comparison, which
+    turns a race the GIL usually hides into a certainty: without the lock each
+    thread reads a count below the limit and appends anyway. That is how 20
+    simultaneous searches got 17 through a limit of 15 on production.
+    """
+
+    def __len__(self) -> int:
+        # Read first, then pause: the count a thread decides on must be the
+        # one it read *before* the others appended. Pausing first would only
+        # delay a fresh read, which races no more than the real code does.
+        count = super().__len__()
+        time.sleep(0.005)
+        return count
+
+
+def test_threads_arriving_together_cannot_overshoot_the_limit():
+    """The endpoints are sync `def`, so FastAPI calls this from a threadpool.
+
+    Single-threaded tests cannot see this: every one of them calls `hit` to
+    completion before the next call starts, which is the one scenario where
+    the missing lock did not matter.
+    """
+    limiter = SlidingWindowLimiter(limit=5, window_seconds=60.0)
+    limiter._hits = OrderedDict({"one-caller": PausingHits()})
+    threads_n = 15
+    barrier = threading.Barrier(threads_n)
+    allowed: list[int] = []
+
+    def attempt() -> None:
+        barrier.wait()
+        if limiter.hit("one-caller", time.monotonic()) is None:
+            allowed.append(1)  # list.append is atomic; the limiter is the subject
+
+    threads = [threading.Thread(target=attempt) for _ in range(threads_n)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(allowed) == 5
+    assert limiter.tracked_keys == 1

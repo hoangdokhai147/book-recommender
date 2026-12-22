@@ -212,10 +212,16 @@ def client_ip(request: Request, *, proxy_hops: int) -> str:
       of them is a public address, so the walk stops on the proxy rather than
       on the caller.
 
-    Because this rule is weak, it is not what protects the instance; the global
-    limit beside it is. This one keeps one caller from spending everyone
-    else's budget, and a caller who pads the header to shift their position
-    escapes only that, not the global cap.
+    Padding the header does not escape it: Render appends *after* whatever the
+    caller wrote, so a forged entry lands to the left and counting from the
+    right walks past it (verified against production).
+
+    What stays weak is the count itself. If Render ever appends a different
+    number of entries, this returns one of its hops, every visitor shares that
+    one key, and the per-caller limit turns into a second, far stricter global
+    one that refuses honest traffic. That is why the global limit beside it --
+    which reads nothing from the request -- is the one that carries the load,
+    and why `unexpected_proxy_shape` reports the day the chain changes.
 
     With `proxy_hops` 0, or a header shorter than the hops it promises, the
     connection address is used instead -- right for running without a proxy,
