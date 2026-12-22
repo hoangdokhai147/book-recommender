@@ -1,5 +1,6 @@
 """Cross-cutting API behaviour: health check and error handling."""
 
+import json
 import logging
 
 import pytest
@@ -170,3 +171,55 @@ def test_mount_does_not_break_request_logging(client, tmp_path):
         route_paths.cache_clear()
 
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [(None, 0), ("203.0.113.7", 1), ("203.0.113.7, 10.0.0.1", 2)],
+    ids=["none", "one", "two"],
+)
+def test_the_log_records_how_many_hops_wrote_to_forwarded_for(
+    client, caplog, header, expected
+):
+    """A count, never the addresses. The rate limit has to find the caller in
+    that header, and a guess about its shape has been wrong in production
+    twice; this is what turns the next decision into a measurement."""
+    caplog.set_level(logging.INFO, logger="backend.request")
+
+    client.get("/api/categories", headers={"X-Forwarded-For": header} if header else {})
+
+    record = _request_records(caplog)[0]
+    assert record.xff_count == expected
+    # "testclient", not an address: TestClient opens no socket, so this says
+    # nothing about production -- the point of measuring it there.
+    assert record.client_addr_kind == "unknown"
+    # Nothing in the log line may carry an address.
+    assert "203.0.113.7" not in str(record.__dict__)
+
+
+def test_the_request_log_carries_exactly_these_fields(client, caplog):
+    """A whitelist, deliberately: this log must not grow a field holding a
+    visitor's address. Adding one should take a conscious edit here, not slip
+    in beside a count that was added to avoid logging addresses.
+    """
+    caplog.set_level(logging.INFO, logger="backend.request")
+
+    client.get("/api/categories", headers={"X-Forwarded-For": "203.0.113.7"})
+
+    # Asserted on the line the formatter emits, not on the record's attributes:
+    # the file is what would carry the address.
+    line = json.loads(JsonFormatter().format(_request_records(caplog)[0]))
+
+    assert set(line) == {
+        "time",
+        "level",
+        "logger",
+        "message",
+        "method",
+        "route",
+        "status",
+        "duration_ms",
+        "xff_count",
+        "client_addr_kind",
+    }
+    assert "203.0.113.7" not in json.dumps(line)
