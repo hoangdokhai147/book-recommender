@@ -1,10 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_current_user, get_db, get_embedder
+from backend.api.dependency import (
+    enforce_search_limit,
+    get_current_user,
+    get_db,
+    get_embedder,
+)
 from backend.api.params import NO_NUL, DbId
 from backend.core.tones import Tone
 from backend.ml.embedder import Embedder
@@ -21,6 +26,7 @@ router = APIRouter()
 
 @router.get("", response_model=list[RecommendationItem])
 def recommend(
+    request: Request,
     q: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
@@ -35,6 +41,7 @@ def recommend(
     user: User | None = Depends(get_current_user),
 ):
     """Recommend books for a free-text query."""
+    enforce_search_limit(request)
     # Materialize Pydantic items before db.commit() so expire_on_commit=True
     # does not trigger lazy-load N+1 queries during response serialization.
     items = [

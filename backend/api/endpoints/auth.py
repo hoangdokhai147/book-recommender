@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from backend.api.dependency import SESSION_USER_KEY, get_db, get_oauth
 from backend.core.events import EventType
 from backend.core.oauth import OAuthClient, OAuthError
+from backend.core.security import verify_csrf
 from backend.models import Event
 from backend.repositories import user as user_repo
 
@@ -98,7 +99,12 @@ def google_callback(
     return RedirectResponse("/", status_code=SEE_OTHER)
 
 
-@router.post("/logout", include_in_schema=False)
+@router.post(
+    "/logout",
+    include_in_schema=False,
+    # The pages router covers its own forms; this one lives here, so it says so.
+    dependencies=[Depends(verify_csrf)],
+)
 def logout(request: Request):
     """Drop the session cookie.
 

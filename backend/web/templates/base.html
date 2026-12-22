@@ -15,6 +15,7 @@
         <a href="/history">History</a>
         <span class="who" title="{{ user.email }}">{{ user.display_name or user.email }}</span>
         <form method="post" action="/auth/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
           <button type="submit" class="link">Sign out</button>
         </form>
       {% else %}

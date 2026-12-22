@@ -1,3 +1,5 @@
+import math
+import time
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -6,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.core.oauth import GoogleOAuth, OAuthClient
+from backend.core.rate_limit import SlidingWindowLimiter
+from backend.core.security import client_ip
 from backend.db.session import SessionLocal
 from backend.ml.embedder import Embedder
 from backend.models import User
@@ -59,3 +63,32 @@ def require_user(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in required"
         )
     return user
+
+
+_search_limiter = SlidingWindowLimiter(
+    limit=settings.SEARCH_RATE_LIMIT,
+    window_seconds=settings.SEARCH_RATE_WINDOW_SECONDS,
+)
+
+
+def enforce_search_limit(request: Request) -> None:
+    """Refuse a search this address has already asked for too often.
+
+    Called from the handlers rather than declared as a route dependency: the
+    search page answers plain visits too, and a dependency would count those
+    against the same budget -- refreshing the home page would get a visitor
+    locked out of a search they never ran. This way the limit sits exactly
+    where the cost is.
+    """
+    retry_after = _search_limiter.hit(
+        client_ip(request, trust_proxy=settings.TRUST_PROXY_HEADER),
+        time.monotonic(),
+    )
+    if retry_after is None:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Too many searches. Try again shortly.",
+        # Seconds, rounded up: a client that waits this long is let back in.
+        headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
+    )

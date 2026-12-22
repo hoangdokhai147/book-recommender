@@ -26,8 +26,11 @@
     {% if page > 1 %}<a href="/history?page={{ page - 1 }}">← Newer</a>{% endif %}
     {% if has_next %}<a href="/history?page={{ page + 1 }}">Older →</a>{% endif %}
   </nav>
+  {# The confirmation lives in app.js: an inline onsubmit would need
+     'unsafe-inline' in the CSP, which would undo the point of having one. #}
   <form method="post" action="/history/delete"
-        onsubmit="return confirm('Erase all {{ total }} rows? This cannot be undone.')">
+        data-confirm="Erase all {{ total }} rows? This cannot be undone.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
     <button type="submit" class="danger">Erase my history</button>
   </form>
 {% else %}

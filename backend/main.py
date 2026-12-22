@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from functools import cache
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
@@ -21,6 +21,7 @@ from backend.api.endpoints import (
 )
 from backend.core.config import settings
 from backend.core.logging import configure_logging
+from backend.core.security import security_headers, verify_csrf
 from backend.ml.embedder import FastEmbedEmbedder
 from backend.web import routes as web_routes
 
@@ -57,6 +58,30 @@ app = FastAPI(
     openapi_url=f"{API_PREFIX}/openapi.json",
     swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
 )
+
+
+CSP_EXEMPT_PATHS = frozenset(
+    {
+        app.docs_url,
+        app.redoc_url,
+        app.swagger_ui_oauth2_redirect_url,
+    }
+    - {None}
+)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Constrain what every page may load."""
+    response = await call_next(request)
+    response.headers.update(
+        security_headers(
+            path=request.url.path,
+            csp_exempt=CSP_EXEMPT_PATHS,
+            https=settings.session_https_only,
+        )
+    )
+    return response
 
 
 def add_session_middleware(app: FastAPI) -> None:
@@ -96,7 +121,9 @@ app.include_router(
     prefix=f"{API_PREFIX}/recommendations",
     tags=["recommendations"],
 )
-app.include_router(web_routes.router, tags=["pages"])
+app.include_router(
+    web_routes.router, tags=["pages"], dependencies=[Depends(verify_csrf)]
+)
 
 
 @cache

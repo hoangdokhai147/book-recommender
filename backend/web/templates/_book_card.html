@@ -1,7 +1,7 @@
 {# One result card. `saved` is the set of book ids this visitor has saved. #}
 <li class="card" id="book-{{ book.id }}">
   {% if book.thumbnail %}
-    <img src="{{ book.thumbnail }}" alt="" loading="lazy" width="80" height="120">
+    <img src="{{ book.thumbnail | https_url }}" alt="" loading="lazy" width="80" height="120">
   {% else %}
     <div class="no-cover" aria-hidden="true"></div>
   {% endif %}

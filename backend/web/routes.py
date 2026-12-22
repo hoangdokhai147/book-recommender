@@ -14,8 +14,14 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from backend.api.dependency import get_current_user, get_db, get_embedder
+from backend.api.dependency import (
+    enforce_search_limit,
+    get_current_user,
+    get_db,
+    get_embedder,
+)
 from backend.api.params import MAX_PG_INT, NO_NUL
+from backend.core.security import csrf_token
 from backend.core.tones import Tone
 from backend.ml.embedder import Embedder
 from backend.models import User
@@ -26,7 +32,26 @@ from backend.schemas.recommendation import RecommendationItem
 from backend.services.activity import record_search
 from backend.services.recommendation import RecommendationService
 
+
+def https_url(url: str | None) -> str | None:
+    """Upgrade a cover URL to https.
+
+    Every thumbnail in the catalog is an http:// Google Books URL, and a
+    browser blocks those as mixed content on an https page -- so on production
+    every cover would simply not load. Google serves the same bytes over https.
+    Done here rather than in the data because it is a rendering concern: a
+    re-seed from the same CSV would put http:// back.
+    """
+    if url and url.startswith("http://"):
+        return "https://" + url[len("http://") :]
+    return url
+
+
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+TEMPLATES.env.filters["https_url"] = https_url
+# A global, not a per-page context value: a page added later cannot forget it
+# and ship a form whose token is empty.
+TEMPLATES.env.globals["csrf_token"] = csrf_token
 STATIC_DIR = Path(__file__).parent / "static"
 
 PAGE_SIZE = 12
@@ -57,6 +82,7 @@ def search_page(
     query = (q or "").strip()
     items: list[RecommendationItem] = []
     if query:
+        enforce_search_limit(request)
         items = [
             RecommendationItem.model_validate(item)
             for item in RecommendationService(db, embedder).recommend(

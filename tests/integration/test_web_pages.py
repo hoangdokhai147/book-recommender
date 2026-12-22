@@ -114,6 +114,25 @@ def test_hearts_show_which_books_are_already_saved(sign_in, db_session, catalog)
     assert page.count('aria-pressed="false"') == len(catalog) - 1
 
 
+def test_cover_images_are_requested_over_https(client, db_session):
+    """An http:// image on an https page is blocked as mixed content, so a page
+    of covers would render as a page of gaps."""
+    fiction = make_category(db_session, "Fiction")
+    make_book(
+        db_session,
+        fiction,
+        title="Covered",
+        embedding=vector(1),
+        thumbnail="http://books.google.com/books/content?id=X&img=1",
+    )
+    db_session.commit()
+
+    page = client.get("/", params={"q": "sea"}).text
+
+    assert "https://books.google.com/books/content?id=X&amp;img=1" in page
+    assert "http://books.google.com" not in page
+
+
 def test_an_anonymous_visitor_gets_no_hearts(client, catalog):
     """Nothing to save to: offering the button would be a dead end."""
     assert "aria-pressed" not in client.get("/", params={"q": "sea"}).text
@@ -159,12 +178,18 @@ def test_the_history_page_shows_only_this_visitors_searches(sign_in, catalog):
     assert "a loud novel" not in page
 
 
-def test_erasing_history_removes_only_this_visitors_rows(sign_in, db_session, catalog):
+def test_erasing_history_removes_only_this_visitors_rows(
+    sign_in, db_session, catalog, form_token
+):
     browser_a, browser_b = sign_in(USER_A), sign_in(USER_B)
     browser_a.get("/", params={"q": "mine"})
     browser_b.get("/", params={"q": "theirs"})
 
-    response = browser_a.post("/history/delete", follow_redirects=False)
+    response = browser_a.post(
+        "/history/delete",
+        data={"csrf_token": form_token(browser_a, "/history")},
+        follow_redirects=False,
+    )
 
     assert (response.status_code, response.headers["location"]) == (303, "/history")
     assert "mine" not in browser_a.get("/history").text
@@ -172,6 +197,8 @@ def test_erasing_history_removes_only_this_visitors_rows(sign_in, db_session, ca
 
 
 def test_erasing_history_signed_out_sends_the_visitor_to_sign_in(client):
+    """No session, so no CSRF token to carry: the check stands aside and the
+    page does what it would have done anyway."""
     response = client.post("/history/delete", follow_redirects=False)
 
     assert response.status_code == 303

@@ -10,7 +10,7 @@ checks the real app is wired the same way.
 from typing import Annotated
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from backend.api.dependency import get_db, get_oauth, require_user
 from backend.api.endpoints import auth
 from backend.core.events import EventType
 from backend.core.oauth import GoogleIdentity
+from backend.core.security import csrf_token
 from backend.main import add_session_middleware
 from backend.models import Event, User
 from tests.doubles import FakeGoogleOAuth
@@ -36,6 +37,11 @@ def app(migrated, oauth) -> FastAPI:
     def probe(user: Annotated[User, Depends(require_user)]):
         return {"id": user.id, "email": user.email}
 
+    @app.get("/token")
+    def token(request: Request):
+        """What rendering any page does: mint this session's CSRF token."""
+        return {"csrf_token": csrf_token(request)}
+
     def fresh_session():
         with Session(migrated) as session:
             yield session
@@ -49,6 +55,10 @@ def app(migrated, oauth) -> FastAPI:
 def visitor(app) -> TestClient:
     """A browser: keeps cookies between requests, never follows redirects."""
     return TestClient(app, follow_redirects=False, raise_server_exceptions=False)
+
+
+def csrf_token_of(visitor: TestClient) -> str:
+    return visitor.get("/token").json()["csrf_token"]
 
 
 def sign_in(visitor: TestClient) -> None:
@@ -235,8 +245,11 @@ def test_a_tampered_cookie_does_not_sign_anyone_in(visitor, app):
 
 def test_logout_ends_the_session(visitor):
     sign_in(visitor)
+    # Signing out is a form POST, so it carries this session's CSRF token
+    # (task 5.5); the token itself is covered in test_hardening.py.
+    token = csrf_token_of(visitor)
 
-    assert visitor.post("/auth/logout").status_code == 303
+    assert visitor.post("/auth/logout", data={"csrf_token": token}).status_code == 303
     assert visitor.get("/probe").status_code == 401
 
 

@@ -28,3 +28,13 @@ document.addEventListener("click", async (event) => {
     button.disabled = false;
   }
 });
+
+// Confirmation for a destructive form. This was an inline onsubmit attribute;
+// the Content-Security-Policy blocks those, and the dialog would have failed
+// silently -- the form would just submit. With JavaScript off there is no
+// dialog and the form still works, which is the right way round for a button
+// the person went looking for.
+document.addEventListener("submit", (event) => {
+  const message = event.target.dataset?.confirm;
+  if (message && !confirm(message)) event.preventDefault();
+});

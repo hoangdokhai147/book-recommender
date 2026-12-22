@@ -24,6 +24,9 @@ dependencies = [
     "itsdangerous>=2.2",
     # jinja2: renders the pages of backend/web (DEC-22).
     "jinja2>=3.1.6",
+    # python-multipart: Starlette requires it to read ANY form body, urlencoded
+    # included, which the CSRF check does for the two page forms.
+    "python-multipart>=0.0.37",
 ]
 
 [dependency-groups]
